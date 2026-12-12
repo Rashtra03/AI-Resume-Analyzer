@@ -110,6 +110,23 @@ def build_report(data):
             f"Passive: {tiers.get('Passive / Duty-Based', 0)}"
         )
 
+    seniority = data.get("seniority_analysis") or {}
+    if seniority.get("entries_count"):
+        _heading(pdf, "Career Seniority & Experience Summary")
+        _write(
+            pdf,
+            f"Seniority Tier: {seniority.get('seniority_tier', 'N/A')} | "
+            f"Net Experience: {seniority.get('net_formatted', '0 mos')} "
+            f"(Full-Time: {seniority.get('full_time_formatted', '0 mos')}, "
+            f"Internships: {seniority.get('internship_formatted', '0 mos')})"
+        )
+        _write(
+            pdf,
+            f"Career Velocity Score: {seniority.get('career_velocity_score', 0)}/100 | "
+            f"Promotions Detected: {len(seniority.get('promotions', []))} | "
+            f"Gaps (>6 mos): {len(seniority.get('employment_gaps', []))}"
+        )
+
     pdf.ln(8)
     pdf.set_font("Helvetica", "I", 9)
     pdf.set_text_color(120, 120, 140)
@@ -244,6 +261,24 @@ def build_txt_report(data):
         )
         for tip in (impact.get("rewrite_suggestions") or [])[:3]:
             lines.append(f"  * {tip}")
+        lines.append("")
+
+    seniority = data.get("seniority_analysis") or {}
+    if seniority.get("entries_count"):
+        lines.append(divider_single)
+        lines.append("CAREER SENIORITY & EXPERIENCE SUMMARY")
+        lines.append(divider_single)
+        lines.append(
+            f"Seniority Tier: {seniority.get('seniority_tier', 'N/A')} | "
+            f"Net Experience: {seniority.get('net_formatted', '0 mos')}"
+        )
+        lines.append(
+            f"Full-Time: {seniority.get('full_time_formatted', '0 mos')} | "
+            f"Internships: {seniority.get('internship_formatted', '0 mos')} | "
+            f"Career Velocity: {seniority.get('career_velocity_score', 0)}/100"
+        )
+        for gap in seniority.get("employment_gaps") or []:
+            lines.append(f"  * {gap.get('advisory', '')}")
         lines.append("")
 
     # Footer

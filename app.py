@@ -33,6 +33,7 @@ from analyzer.action_verb_analyzer import analyze_action_verbs
 from analyzer.readability_analyzer import analyze_readability
 from analyzer.timeline_checker import check_timeline_consistency
 from analyzer.impact_analyzer import analyze_quantifiable_impact
+from analyzer.seniority_analyzer import analyze_career_seniority
 from analyzer.credentials_detector import detect_certifications, detect_achievements
 from analyzer.validator import (
     ALLOWED_EXTENSIONS,
@@ -209,7 +210,16 @@ def analyze():
         else:
             raw_role = request.form.get("target_role", "")
         target_role = str(raw_role or "").strip() or None
-        skill_gap = analyze_skill_gap(found_skills, target_role=target_role)
+        skill_gap = analyze_skill_gap(
+            found_skills,
+            target_role=target_role,
+            experience_text=resume_sections.get("experience", ""),
+        )
+        # Career Seniority & Progression Analysis (Issue #109)
+        seniority_analysis = analyze_career_seniority(
+            resume_sections.get("experience", ""),
+            target_role=skill_gap.get("target_role"),
+        )
         # Generate personalized 3-phase improvement roadmap from actual analysis results
         roadmap = generate_roadmap(
             resume_score=resume_score,
@@ -251,6 +261,7 @@ def analyze():
             "job_match": job_match,
             "duplicate_analysis": duplicate_analysis,
             "skill_gap": skill_gap,
+            "seniority_analysis": seniority_analysis,
             "roadmap": roadmap,
         }
 
@@ -301,6 +312,7 @@ def analyze():
                 "achievements": achievements,
                 "duplicate_analysis": duplicate_analysis,
                 "skill_gap": skill_gap,
+                "seniority_analysis": seniority_analysis,
                 "roadmap": roadmap,
                 "resume_sections": resume_sections,
                 "extracted_links": extracted_links,
@@ -339,6 +351,7 @@ def analyze():
             job_match=job_match,
             duplicate_analysis=duplicate_analysis,
             skill_gap=skill_gap,
+            seniority_analysis=seniority_analysis,
             supported_roles=get_supported_roles(),
             selected_role=target_role,
             roadmap=roadmap,
