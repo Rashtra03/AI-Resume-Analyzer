@@ -6,7 +6,16 @@ import threading
 import webbrowser
 
 from docx.opc.exceptions import PackageNotFoundError
-from flask import Flask, jsonify, redirect, render_template, request, send_file, session
+from flask import (
+    Flask,
+    Request,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+)
 
 from analyzer.docx_reader import DocxReadError, check_docx_file
 
@@ -16,6 +25,7 @@ from analyzer.ocr import OCRError
 from analyzer.section_detector import extract_sections, section_evidence_references
 from analyzer.skills_extractor import extract_skills, get_suggestions
 from analyzer.resume_scorer import calculate_resume_score
+from analyzer.resume_comparison import analyze_version, compare_versions
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
@@ -47,11 +57,24 @@ from analyzer.temp_manager import (
 )
 
 
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+
+
+class ResumeRequest(Request):
+    @property
+    def max_content_length(self):
+        # Allow both files and the multipart form overhead.
+        if self.endpoint == "compare":
+            return 2 * MAX_RESUME_BYTES + 1024 * 1024
+        return super().max_content_length
+
+
 app = Flask(__name__)
+app.request_class = ResumeRequest
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 app.config["UPLOAD_FOLDER"] = os.environ.get("RESUME_UPLOAD_FOLDER", DEFAULT_TEMP_DIR)
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_RESUME_BYTES
 
 # Ensure dedicated temporary upload directory exists with restricted permissions
 get_temp_upload_dir(app.config["UPLOAD_FOLDER"])
@@ -382,6 +405,78 @@ def analyze():
             pass
 
 
+@app.route("/compare", methods=["GET", "POST"])
+def compare():
+    context = {
+        "max_job_length": MAX_JOB_DESCRIPTION_LENGTH,
+        "job_description": "",
+    }
+
+    def upload_error(message, status):
+        page = render_template("compare.html", error=message, **context)
+        return page, status
+
+    if request.method == "GET":
+        return render_template("compare.html", **context)
+
+    job_description = request.form.get("job_description", "").strip()
+    context["job_description"] = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
+    if not job_description:
+        return upload_error("Enter the shared job description.", 400)
+    if len(job_description) > MAX_JOB_DESCRIPTION_LENGTH:
+        return upload_error("The shared job description is too long.", 400)
+
+    uploads = {}
+    for version in ("before", "after"):
+        label = version.title()
+        file = request.files.get(f"{version}_resume")
+        if not file or not file.filename.strip():
+            return upload_error(f"{label} resume: select a file.", 400)
+        extension = os.path.splitext(file.filename)[1].lower()
+        if extension not in ALLOWED_EXTENSIONS:
+            return upload_error(
+                f"{label} resume: upload a PDF or DOCX file.", 415
+            )
+        size = file.stream.seek(0, os.SEEK_END)
+        file.stream.seek(0)
+        if size > MAX_RESUME_BYTES:
+            return upload_error(
+                f"{label} resume: the file exceeds the 10 MB limit.", 413
+            )
+        uploads[version] = (file, extension)
+
+    results = {}
+    for version, (file, extension) in uploads.items():
+        label = version.title()
+        filepath = os.path.join(
+            app.config["UPLOAD_FOLDER"], generate_secure_filename(extension)
+        )
+        try:
+            file.save(filepath)
+            result = analyze_version(filepath, job_description, version)
+            if result is None:
+                return upload_error(
+                    f"{label} resume: no readable text was found.", 422
+                )
+            results[version] = result
+        except (DocxReadError, OCRError) as error:
+            return upload_error(f"{label} resume: {error}", 422)
+        except Exception:
+            app.logger.exception(
+                "Comparison analysis failed for the %s resume", version
+            )
+            return upload_error(
+                f"{label} resume: unable to read or analyze the file.", 422
+            )
+        finally:
+            remove_temp_file(filepath)
+
+    comparison = compare_versions(results["before"], results["after"])
+    return render_template(
+        "compare.html", comparison=comparison, **results, **context
+    )
+
+
 @app.route("/download-report", methods=["POST"])
 @app.route("/api/download-report", methods=["POST"])
 def download_report():
@@ -473,6 +568,16 @@ def handle_method_not_allowed(error):
 
 @app.errorhandler(413)
 def handle_payload_too_large(error):
+    if request.endpoint == "compare":
+        return render_template(
+            "compare.html",
+            error=(
+                "Before and After resumes exceed the combined upload limit. "
+                "Select files of 10 MB or less each."
+            ),
+            max_job_length=MAX_JOB_DESCRIPTION_LENGTH,
+            job_description="",
+        ), 413
     return format_error_response(
         message="File size exceeds the 10 MB limit. Please upload a smaller file.",
         status_code=413,
