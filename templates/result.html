@@ -925,6 +925,16 @@
             {% endfor %}
             {% for f in ats_audit.fonts_detected.non_standard %}
                 <span class="skill-tag missing">✗ {{ f }} (Non-Standard)</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <h3 class="ats-subheading">Ingestion Recommendations</h3>
+        {% for tip in ats_audit.recommendations %}
+            <div class="suggestion">{{ tip }}</div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
     <!-- Resume Section Quality Analysis -->
     {% if section_quality %}
     <section class="result-card">
@@ -1333,8 +1343,6 @@
         </div>
         {% endif %}
 
-        <h3 class="ats-subheading">Ingestion Recommendations</h3>
-        {% for tip in ats_audit.recommendations %}
         {% if timeline_analysis.inconsistencies %}
         <h3 class="ats-subheading">Observations & Advisory Notes</h3>
         {% for inc in timeline_analysis.inconsistencies %}
@@ -1572,6 +1580,10 @@
                     ⬇ Download Multi-Role Comparison PDF
                 </button>
             </form>
+        </div>
+    </section>
+    {% endif %}
+
     <!-- Dynamic Interview Question Generator -->
     {% if interview_prep and interview_prep.questions %}
     <section class="result-card" id="interviewPrepCard">
@@ -1639,6 +1651,13 @@
                             <li>{{ point }}</li>
                         {% endfor %}
                     </ul>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
     <!-- Resume Improvement Roadmap -->
     {% if roadmap %}
     <section class="result-card roadmap-card" id="roadmap-section">
@@ -1648,7 +1667,7 @@
                 <span class="tag" style="background: var(--surface-soft, #f3f0fc); color: var(--accent, #7054d9); font-weight: 600;">
                     3-Phase Action Plan
                 </span>
-                <a href="/roadmap" class="back-link" style="font-size: 12px; margin: 0;">Open Full View ↗</a>
+                <a href="{{ url_for('view_roadmap', roadmap_id=roadmap_id) }}" class="back-link" style="font-size: 12px; margin: 0;">Open Full View ↗</a>
             </div>
         </div>
 
@@ -1693,7 +1712,9 @@
                     <label class="task-card" id="card_{{ task.id }}" style="display: flex; gap: 12px; align-items: flex-start; padding: 12px; background: var(--surface-soft, #faf9fe); border-radius: 8px; border: 1px solid var(--border, #eef0f6); cursor: pointer; transition: all 0.2s ease;">
                         <input type="checkbox"
                                class="roadmap-task-checkbox"
+                               data-roadmap-id="{{ roadmap_id }}"
                                data-task-id="{{ task.id }}"
+                               data-save-url="{{ url_for('toggle_roadmap_task') }}"
                                data-priority="{{ task.priority }}"
                                {% if task.completed %}checked{% endif %}
                                style="margin-top: 4px; width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent, #7054d9);">
@@ -1712,6 +1733,7 @@
                             <small style="display: inline-block; margin-top: 4px; font-size: 11px; color: var(--accent-text, #7054d9);">
                                 🏷 {{ task.category }}
                             </small>
+                            <p class="roadmap-save-error" role="alert"></p>
                         </div>
                     </label>
                     {% endfor %}

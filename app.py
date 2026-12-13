@@ -3,20 +3,16 @@ from itertools import zip_longest
 import json
 import os
 import secrets
+import sqlite3
 import threading
 import webbrowser
 
 from docx.opc.exceptions import PackageNotFoundError
 from flask import (
-    Flask,
-    Request,
-    jsonify,
-    redirect,
-    render_template,
-    request,
-    send_file,
-    session,
+    Flask, Request, abort, jsonify, redirect, render_template, request,
+    send_file, session, url_for,
 )
+from analyzer.anonymizer import anonymize_resume, build_blind_screening_pdf
 
 from analyzer.docx_reader import DocxReadError, check_docx_file
 
@@ -61,7 +57,11 @@ from analyzer.validator import (
 )
 from analyzer.duplicate_detector import detect_duplicates
 from analyzer.skill_gap_analyzer import analyze_skill_gap, get_supported_roles
-from analyzer.roadmap_generator import generate_roadmap, calculate_roadmap_progress
+from analyzer.roadmap_generator import (
+    calculate_roadmap_progress,
+    generate_roadmap,
+)
+from analyzer.roadmap_store import RoadmapStore
 from analyzer.temp_manager import (
     DEFAULT_TEMP_DIR,
     cleanup_stale_temp_files,
@@ -89,6 +89,9 @@ app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 app.config["UPLOAD_FOLDER"] = os.environ.get("RESUME_UPLOAD_FOLDER", DEFAULT_TEMP_DIR)
 app.config["MAX_CONTENT_LENGTH"] = MAX_RESUME_BYTES
+app.config["ROADMAP_DATABASE"] = os.environ.get(
+    "ROADMAP_DATABASE", os.path.join(app.instance_path, "roadmaps.sqlite3")
+)
 
 # Ensure dedicated temporary upload directory exists with restricted permissions
 get_temp_upload_dir(app.config["UPLOAD_FOLDER"])
@@ -314,8 +317,8 @@ def analyze():
             recommendations=recommendations,
             target_role=target_role,
         )
-        session["roadmap"] = roadmap
-        session["completed_tasks"] = []
+        migrate_legacy_roadmap()
+        roadmap_id = save_new_roadmap(roadmap)
         session["last_analysis_snapshot"] = {
             "text": resume_text[:12000],
             "score": resume_score,
@@ -352,6 +355,8 @@ def analyze():
         multi_role_report = {
             "score": resume_score,
             "multi_role_match": multi_role_match,
+        }
+        anonymized = anonymize_resume(resume_text, resume_sections, found_skills)
         blind_report = {
             "score": resume_score,
             "skills": found_skills,
@@ -412,6 +417,7 @@ def analyze():
                 "skill_gap": skill_gap,
                 "seniority_analysis": seniority_analysis,
                 "roadmap": roadmap,
+                "roadmap_id": roadmap_id,
                 "resume_sections": resume_sections,
                 "extracted_links": extracted_links,
                 "section_evidence": section_evidence,
@@ -456,6 +462,11 @@ def analyze():
             supported_roles=get_supported_roles(),
             selected_role=target_role,
             roadmap=roadmap,
+            roadmap_id=roadmap_id,
+            anonymized=anonymized,
+            blind_report_json=json.dumps(blind_report),
+            multi_role_match=multi_role_match,
+            multi_role_report_json=json.dumps(multi_role_report),
             extracted_links=extracted_links,
             report_json=json.dumps(report)
         )
@@ -634,6 +645,12 @@ def download_multi_role_report():
     except Exception as error:
         print("Multi-Role Report Error:", error)
         return "Unable to create the multi-role report. Please analyze your resume again.", 400
+    return send_file(
+        io.BytesIO(pdf_bytes), mimetype="application/pdf", as_attachment=True,
+        download_name="multi-role-comparison-report.pdf",
+    )
+
+
 @app.route("/download-blind-resume", methods=["POST"])
 def download_blind_resume():
 
@@ -645,6 +662,10 @@ def download_blind_resume():
     except Exception as error:
         print("Blind Report Error:", error)
         return "Unable to create the blind-screening report. Please analyze your resume again.", 400
+    return send_file(
+        io.BytesIO(pdf_bytes), mimetype="application/pdf", as_attachment=True,
+        download_name="blind-screening-resume.pdf",
+    )
 
 @app.route("/download-txt-report", methods=["POST"])
 @app.route("/api/download-txt-report", methods=["POST"])
@@ -737,57 +758,110 @@ def handle_server_error(error):
         request=request,
         legacy_200_for_html=False,
     )
-@app.route("/roadmap", methods=["GET"])
-def view_roadmap():
-    """View the interactive resume improvement roadmap for the current session."""
-    roadmap = session.get("roadmap")
-    if not roadmap:
-        return redirect("/")
-
-    return render_template("roadmap.html", roadmap=roadmap)
 
 
-@app.route("/roadmap/toggle", methods=["POST"])
+def current_roadmap():
+    migrate_legacy_roadmap()
+    if session.get("roadmap_id"):
+        return roadmap_store().get(session.get("roadmap_owner"), session["roadmap_id"])
+    return None
+
+
+def roadmap_store():
+    return RoadmapStore(app.config["ROADMAP_DATABASE"])
+
+
+def save_new_roadmap(roadmap):
+    owner = session.get("roadmap_owner") or secrets.token_urlsafe(24)
+    roadmap_id = roadmap_store().create(owner, roadmap)
+    session["roadmap_owner"] = owner
+    session["roadmap_id"] = roadmap_id
+    return roadmap_id
+
+
+def migrate_legacy_roadmap():
+    legacy_roadmap = session.get("roadmap")
+    if legacy_roadmap:
+        # Move the legacy roadmap and saved progress out of the cookie.
+        completed_ids = session.get("completed_tasks")
+        if completed_ids is not None:
+            calculate_roadmap_progress(legacy_roadmap, completed_ids)
+        save_new_roadmap(legacy_roadmap)
+        session.pop("roadmap")
+        session.pop("completed_tasks", None)
+
+
+@app.get("/roadmap")
+@app.get("/roadmap/<roadmap_id>")
+def view_roadmap(roadmap_id=None):
+    """Open a roadmap owned by the current session."""
+    if roadmap_id is None:
+        migrate_legacy_roadmap()
+        latest_id = session.get("roadmap_id")
+        if latest_id:
+            return redirect(url_for("view_roadmap", roadmap_id=latest_id))
+        return redirect(url_for("home"))
+
+    owner = session.get("roadmap_owner")
+    roadmap = roadmap_store().get(owner, roadmap_id) if owner else None
+    if roadmap is None:
+        abort(404)
+
+    return render_template(
+        "roadmap.html", roadmap=roadmap, roadmap_id=roadmap_id
+    )
+
+
+@app.post("/roadmap/toggle")
 def toggle_roadmap_task():
-    """Toggle a roadmap task's completed state and update session progress."""
-    roadmap = session.get("roadmap")
-    if not roadmap:
-        return jsonify({"error": "No roadmap in session"}), 404
+    """Save one task update on the roadmap named by the caller."""
+    data = request.form
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify(status="error", code="INVALID_REQUEST"), 400
 
-    data = request.get_json(silent=True) or request.form
+    roadmap_id = data.get("roadmap_id")
     task_id = data.get("task_id")
     completed = data.get("completed")
 
-    valid_task_ids = {t.get("id") for t in roadmap.get("all_tasks", []) if t.get("id")}
-    if not task_id or task_id not in valid_task_ids:
-        return jsonify({
-            "status": "error",
-            "error": "Invalid or missing roadmap task_id.",
-            "code": "INVALID_TASK_ID",
-        }), 400
+    if not isinstance(roadmap_id, str) or not roadmap_id:
+        return jsonify(status="error", code="INVALID_ROADMAP_ID"), 400
+    if not isinstance(task_id, str) or not task_id:
+        return jsonify(status="error", code="INVALID_TASK_ID"), 400
+    if not request.is_json and completed in ("true", "false", "1", "0"):
+        completed = completed in ("true", "1")
+    if not isinstance(completed, bool):
+        return jsonify(status="error", code="INVALID_COMPLETED"), 400
 
-    if isinstance(completed, str):
-        completed = completed.lower() in ("true", "1", "yes")
-    completed = bool(completed)
+    owner = session.get("roadmap_owner")
+    try:
+        roadmap = (
+            roadmap_store().set_completed(
+                owner, roadmap_id, task_id, completed
+            )
+            if owner else None
+        )
+    except KeyError:
+        return jsonify(status="error", code="INVALID_TASK_ID"), 400
+    except (OSError, sqlite3.Error):
+        app.logger.exception("Could not save roadmap progress")
+        return jsonify(status="error", code="ROADMAP_SAVE_FAILED"), 503
 
-    completed_tasks = set(session.get("completed_tasks", []))
-    if completed:
-        completed_tasks.add(task_id)
-    else:
-        completed_tasks.discard(task_id)
+    if roadmap is None:
+        return jsonify(status="error", code="ROADMAP_NOT_FOUND"), 404
 
-    session["completed_tasks"] = list(completed_tasks)
-    roadmap = calculate_roadmap_progress(roadmap, completed_tasks)
-    session["roadmap"] = roadmap
-
-    return jsonify({
-        "status": "success",
-        "task_id": task_id,
-        "completed": completed,
-        "completed_tasks": roadmap["completed_tasks"],
-        "total_tasks": roadmap["total_tasks"],
-        "completion_percentage": roadmap["completion_percentage"],
-    })
+    return jsonify(
+        status="success",
+        task_id=task_id,
+        completed=completed,
+        completed_task_ids=[
+            task["id"] for task in roadmap["all_tasks"] if task["completed"]
+        ],
+        completed_tasks=roadmap["completed_tasks"],
+        total_tasks=roadmap["total_tasks"],
+        completion_percentage=roadmap["completion_percentage"],
+    )
 
 
 def _extract_uploaded_resume_text(uploaded_file) -> str:
@@ -824,7 +898,7 @@ def compare_resumes():
             text_b = str(request.json.get("revised_text") or "")
             if not text_a.strip() and baseline_session:
                 snap_a = dict(baseline_session)
-                snap_a["roadmap"] = session.get("roadmap")
+                snap_a["roadmap"] = current_roadmap()
             else:
                 snap_a = build_analysis_snapshot(text_a)
             snap_b = build_analysis_snapshot(text_b)
@@ -839,7 +913,7 @@ def compare_resumes():
                 snap_a = build_analysis_snapshot(text_a)
             elif baseline_session:
                 snap_a = dict(baseline_session)
-                snap_a["roadmap"] = session.get("roadmap")
+                snap_a["roadmap"] = current_roadmap()
             else:
                 raise ValueError("Please upload an original resume (Version A) or analyze a resume first.")
 
@@ -896,8 +970,6 @@ def download_comparison_report():
         io.BytesIO(pdf_bytes),
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="multi-role-comparison-report.pdf"
-        download_name="blind-screening-resume.pdf"
         download_name="resume_comparison_report.pdf",
     )
 

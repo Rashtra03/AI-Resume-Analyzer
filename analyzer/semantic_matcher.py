@@ -184,7 +184,6 @@ def reset_multilingual_embedding_model() -> None:
     _MULTILINGUAL_LOAD_ERROR = None
 
 
-def compute_cosine_similarity(vec1: np.ndarray, vec2: np.ndarray) -> float:
 def compute_cosine_similarity(vec1, vec2) -> float:
     """Compute cosine similarity between two 1D embedding vectors.
 
