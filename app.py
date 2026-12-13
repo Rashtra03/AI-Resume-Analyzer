@@ -31,6 +31,7 @@ from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
+from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
@@ -275,6 +276,14 @@ def analyze():
                 resume_text=resume_text,
                 resume_sections=resume_sections,
             )
+        # Dynamic Interview Question Generator (Issue #84)
+        interview_prep = generate_interview_questions(
+            resume_text=resume_text,
+            found_skills=found_skills,
+            resume_sections=resume_sections,
+            job_match=job_match,
+            job_description=job_description,
+        )
         # Semantic and Exact Duplicate Content Detection
         duplicate_analysis = detect_duplicates(resume_text)
         # Personalized Skill Gap Analysis against selected or best-matching career role
@@ -322,6 +331,7 @@ def analyze():
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "interview_prep": interview_prep,
             "multilingual": multilingual_analysis,
             "ats_audit": ats_audit,
             "section_quality": section_quality,
@@ -342,6 +352,10 @@ def analyze():
         multi_role_report = {
             "score": resume_score,
             "multi_role_match": multi_role_match,
+        blind_report = {
+            "score": resume_score,
+            "skills": found_skills,
+            "anonymized": anonymized,
         }
 
 
@@ -350,6 +364,7 @@ def analyze():
         print("DETECTED SKILLS:", found_skills)
         if multi_role_match and multi_role_match.get("has_roles"):
             print("MULTI-ROLE EVALUATED:", multi_role_match.get("total_roles_evaluated"))
+        print("INTERVIEW QUESTIONS:", interview_prep.get("total_questions"), interview_prep.get("candidate_level"))
         print("ATS AUDIT SCORE:", ats_audit.get("overall_score"), ats_audit.get("layout_type"))
         print("SECTION QUALITY:", section_quality.get("summary", {}).get("overall_quality"))
         print("PROJECTS STATUS:", project_analysis.get("overall_status"))
@@ -421,6 +436,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            interview_prep=interview_prep,
             multilingual_analysis=multilingual_analysis,
             ats_audit=ats_audit,
             section_quality=section_quality,
@@ -618,6 +634,17 @@ def download_multi_role_report():
     except Exception as error:
         print("Multi-Role Report Error:", error)
         return "Unable to create the multi-role report. Please analyze your resume again.", 400
+@app.route("/download-blind-resume", methods=["POST"])
+def download_blind_resume():
+
+    try:
+        payload = json.loads(request.form["blind_report"])
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid blind screening payload.")
+        pdf_bytes = build_blind_screening_pdf(payload)
+    except Exception as error:
+        print("Blind Report Error:", error)
+        return "Unable to create the blind-screening report. Please analyze your resume again.", 400
 
 @app.route("/download-txt-report", methods=["POST"])
 @app.route("/api/download-txt-report", methods=["POST"])
@@ -870,6 +897,7 @@ def download_comparison_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="multi-role-comparison-report.pdf"
+        download_name="blind-screening-resume.pdf"
         download_name="resume_comparison_report.pdf",
     )
 
