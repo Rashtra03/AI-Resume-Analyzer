@@ -1476,6 +1476,73 @@
     {% endif %}
 
 
+    <!-- Dynamic Interview Question Generator -->
+    {% if interview_prep and interview_prep.questions %}
+    <section class="result-card" id="interviewPrepCard">
+        <h2>Tailored Interview Preparation</h2>
+
+        <p class="ats-note">
+            Custom questions dynamically generated from your extracted projects, technologies, and job requirements.
+            Inferred seniority profile: <strong>{{ interview_prep.candidate_level }}</strong>
+            &middot; {{ interview_prep.total_questions }} questions
+        </p>
+
+        <div class="skill-list" style="margin-top: 10px;">
+            {% for diff_name, diff_list in interview_prep.grouped_by_difficulty.items() %}
+                <span class="skill-tag">{{ diff_name }}: {{ diff_list|length }}</span>
+            {% endfor %}
+        </div>
+
+        <div class="interview-controls" aria-label="Filter interview questions">
+            <strong style="font-size: 12px; margin-right: 4px;">Difficulty:</strong>
+            <button type="button" class="filter-pill active" data-filter-type="difficulty" data-filter-value="all">All</button>
+            <button type="button" class="filter-pill" data-filter-type="difficulty" data-filter-value="Junior">Junior</button>
+            <button type="button" class="filter-pill" data-filter-type="difficulty" data-filter-value="Mid-Level">Mid-Level</button>
+            <button type="button" class="filter-pill" data-filter-type="difficulty" data-filter-value="Senior/Lead">Senior/Lead</button>
+        </div>
+
+        <div class="interview-controls" style="margin-top: -8px;" aria-label="Filter interview categories">
+            <strong style="font-size: 12px; margin-right: 4px;">Category:</strong>
+            <button type="button" class="filter-pill active" data-filter-type="category" data-filter-value="all">All</button>
+            <button type="button" class="filter-pill" data-filter-type="category" data-filter-value="deep_dive_technical">Deep-Dive Technical</button>
+            <button type="button" class="filter-pill" data-filter-type="category" data-filter-value="skill_gap_probe">Skill-Gap Probe</button>
+            <button type="button" class="filter-pill" data-filter-type="category" data-filter-value="behavioral_scenario">Behavioral / Scenario</button>
+        </div>
+
+        <div class="interview-accordion" id="interviewAccordion">
+            {% for q in interview_prep.questions %}
+            <div class="accordion-item{% if loop.first %} open{% endif %}"
+                 data-difficulty="{{ q.difficulty }}"
+                 data-category="{{ q.category }}">
+                <button type="button"
+                        class="accordion-trigger"
+                        aria-expanded="{{ 'true' if loop.first else 'false' }}"
+                        aria-controls="panel-{{ q.id }}">
+                    <div>
+                        <div class="accordion-badges">
+                            <span class="skill-tag" style="padding: 3px 10px; font-size: 11px;">{{ q.category_label }}</span>
+                            <span class="skill-tag semantic" style="padding: 3px 10px; font-size: 11px;">{{ q.difficulty }}</span>
+                            {% for tag in q.focus_tags[:3] %}
+                                <span class="skill-tag" style="padding: 3px 9px; font-size: 11px; opacity: 0.85;">{{ tag }}</span>
+                            {% endfor %}
+                        </div>
+                        <div class="accordion-question-text">{{ loop.index }}. {{ q.question }}</div>
+                    </div>
+                    <span class="accordion-chevron" aria-hidden="true">▼</span>
+                </button>
+
+                <div class="accordion-panel" id="panel-{{ q.id }}">
+                    <p style="margin-top: 12px;">
+                        <strong>Why this is asked:</strong> {{ q.why_asked }}
+                    </p>
+                    <p style="margin-top: 10px;">
+                        <strong>Sample Discussion Points / Expected Answer Rubric:</strong>
+                    </p>
+                    <ul class="accordion-rubric-list">
+                        {% for point in q.discussion_points %}
+                            <li>{{ point }}</li>
+                        {% endfor %}
+                    </ul>
     <!-- Resume Improvement Roadmap -->
     {% if roadmap %}
     <section class="result-card roadmap-card" id="roadmap-section">
@@ -1668,6 +1735,38 @@
         document.querySelectorAll('.progress-fill, .keyword-bar').forEach(bar => {
             bar.style.width = bar.dataset.width + '%';
         });
+
+        // Interactive Interview Question Accordion & Filters
+        (function () {
+            const accordion = document.getElementById('interviewAccordion');
+            if (!accordion) return;
+
+            accordion.querySelectorAll('.accordion-trigger').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const item = btn.closest('.accordion-item');
+                    const isOpen = item.classList.toggle('open');
+                    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                });
+            });
+
+            const activeFilters = { difficulty: 'all', category: 'all' };
+            document.querySelectorAll('#interviewPrepCard .filter-pill').forEach(pill => {
+                pill.addEventListener('click', function () {
+                    const type = pill.dataset.filterType;
+                    const value = pill.dataset.filterValue;
+                    activeFilters[type] = value;
+
+                    document.querySelectorAll(`#interviewPrepCard .filter-pill[data-filter-type="${type}"]`)
+                        .forEach(p => p.classList.toggle('active', p === pill));
+
+                    accordion.querySelectorAll('.accordion-item').forEach(item => {
+                        const matchDiff = activeFilters.difficulty === 'all' || item.dataset.difficulty === activeFilters.difficulty;
+                        const matchCat = activeFilters.category === 'all' || item.dataset.category === activeFilters.category;
+                        item.style.display = (matchDiff && matchCat) ? '' : 'none';
+                    });
+                });
+            });
+        })();
     </script>
 </body>
 </html>

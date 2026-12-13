@@ -29,7 +29,7 @@ from analyzer.resume_comparison import analyze_version, compare_versions
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
-from analyzer.anonymizer import anonymize_resume, build_blind_screening_pdf
+from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
@@ -258,11 +258,13 @@ def analyze():
             is_multilingual=is_multilingual,
         )
 
-        # Bias-Free Resume Anonymization (Issue #85)
-        anonymized = anonymize_resume(
+        # Dynamic Interview Question Generator (Issue #84)
+        interview_prep = generate_interview_questions(
             resume_text=resume_text,
-            resume_sections=resume_sections,
             found_skills=found_skills,
+            resume_sections=resume_sections,
+            job_match=job_match,
+            job_description=job_description,
         )
         # Semantic and Exact Duplicate Content Detection
         duplicate_analysis = detect_duplicates(resume_text)
@@ -311,6 +313,7 @@ def analyze():
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "interview_prep": interview_prep,
             "multilingual": multilingual_analysis,
             "ats_audit": ats_audit,
             "section_quality": section_quality,
@@ -338,7 +341,7 @@ def analyze():
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED LANGUAGE:", multilingual_analysis["language"]["name"])
         print("DETECTED SKILLS:", found_skills)
-        print("PII REDACTED:", anonymized.get("total_redactions"))
+        print("INTERVIEW QUESTIONS:", interview_prep.get("total_questions"), interview_prep.get("candidate_level"))
         print("ATS AUDIT SCORE:", ats_audit.get("overall_score"), ats_audit.get("layout_type"))
         print("SECTION QUALITY:", section_quality.get("summary", {}).get("overall_quality"))
         print("PROJECTS STATUS:", project_analysis.get("overall_status"))
@@ -410,8 +413,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
-            anonymized=anonymized,
-            blind_report_json=json.dumps(blind_report),
+            interview_prep=interview_prep,
             multilingual_analysis=multilingual_analysis,
             ats_audit=ats_audit,
             section_quality=section_quality,
