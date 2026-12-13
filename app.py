@@ -331,6 +331,11 @@ def analyze():
             "seniority_analysis": seniority_analysis,
             "roadmap": roadmap,
         }
+        blind_report = {
+            "score": resume_score,
+            "skills": found_skills,
+            "anonymized": anonymized,
+        }
 
 
         print("\n========== RESUME ANALYSIS ==========")
@@ -592,6 +597,18 @@ def download_report():
     )
 
 
+@app.route("/download-blind-resume", methods=["POST"])
+def download_blind_resume():
+
+    try:
+        payload = json.loads(request.form["blind_report"])
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid blind screening payload.")
+        pdf_bytes = build_blind_screening_pdf(payload)
+    except Exception as error:
+        print("Blind Report Error:", error)
+        return "Unable to create the blind-screening report. Please analyze your resume again.", 400
+
 @app.route("/download-txt-report", methods=["POST"])
 @app.route("/api/download-txt-report", methods=["POST"])
 def download_txt_report():
@@ -842,6 +859,7 @@ def download_comparison_report():
         io.BytesIO(pdf_bytes),
         mimetype="application/pdf",
         as_attachment=True,
+        download_name="blind-screening-resume.pdf"
         download_name="resume_comparison_report.pdf",
     )
 

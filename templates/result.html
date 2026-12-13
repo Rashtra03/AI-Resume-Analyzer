@@ -1660,6 +1660,48 @@
     </section>
     {% endif %}
 
+    <!-- Blind Screening Mode (Bias-Free Anonymized View) -->
+    {% if anonymized %}
+    <section class="result-card" id="blindScreeningCard">
+        <h2>Blind Screening Mode (Bias-Free Anonymized View)</h2>
+
+        <p class="ats-note">
+            Automatically redacts personally identifiable information (PII) and demographic bias proxies while keeping technical skills, achievements, and project details intact.
+        </p>
+
+        <p class="ats-rating">
+            <strong>{{ anonymized.total_redactions }} PII / Bias Marker{% if anonymized.total_redactions != 1 %}s{% endif %} Redacted</strong>
+            &middot;
+            {% if anonymized.skills_intact %}
+                ✓ 100% Technical Skills Preserved ({{ anonymized.preserved_skills|length }})
+            {% else %}
+                Skills Preserved: {{ anonymized.preserved_skills|length }}
+            {% endif %}
+        </p>
+
+        {% if anonymized.redaction_counts %}
+        <div class="skill-list" style="margin-bottom: 16px;">
+            {% for category, count in anonymized.redaction_counts.items() %}
+                <span class="skill-tag">{{ category }}: {{ count }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <details open style="margin-bottom: 16px;">
+            <summary><strong>Preview Sanitized Blind-Screening Resume</strong></summary>
+            <pre>{{ anonymized.sanitized_text }}</pre>
+        </details>
+
+        <form action="/download-blind-resume" method="post">
+            <input type="hidden" name="blind_report" value="{{ blind_report_json }}">
+            <button type="submit" class="hero-btn" style="background: linear-gradient(120deg, #7155dc, #9c71e7); color: white;">
+                ⬇ Download Blind-Screening PDF
+            </button>
+        </form>
+    </section>
+    {% endif %}
+
+
     <!-- Original Text -->
     <section class="result-card">
 
