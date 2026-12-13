@@ -474,6 +474,107 @@
     {% endif %}
 
 
+    <!-- Multi-Role Portfolio Matcher -->
+    {% if multi_role_match and multi_role_match.has_roles %}
+    <section class="result-card" id="multiRoleDashboard">
+        <h2>Multi-Role Portfolio Matcher</h2>
+
+        <p class="ats-note">
+            Comparative compatibility ranking across <strong>{{ multi_role_match.total_roles_evaluated }}</strong> target role{% if multi_role_match.total_roles_evaluated != 1 %}s{% endif %}, skill overlap matrix, and strategic upskilling recommendations.
+        </p>
+
+        <h3 class="ats-subheading">Role Fit Ranking</h3>
+        {% for role in multi_role_match.ranked_roles %}
+        <div class="score-row" style="padding: 12px 14px; border: 1px solid #ece8f8; border-radius: 12px; margin-bottom: 12px;">
+            <div class="score-label">
+                <span>
+                    <strong>#{{ role.rank }} {{ role.role_name }}</strong>
+                    &middot; <small>{{ role.fit_tier }}</small>
+                    &middot; <small>{{ role.upskilling_effort }}</small>
+                </span>
+                <strong>{{ role.match_percentage }}% Fit ({{ role.total_matching }}/{{ role.total_required }})</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ role.match_percentage }}"></div>
+            </div>
+            <p class="ats-note" style="margin: 8px 0 0;">
+                Keyword Overlap: {{ role.keyword_match_percentage }}%
+                {% if role.semantic_match_percentage is not none %}
+                    &middot; Semantic Similarity: {{ role.semantic_match_percentage }}%
+                {% endif %}
+                {% if role.missing_skills %}
+                    &middot; Missing: {{ role.missing_skills|join(', ') }}
+                {% endif %}
+            </p>
+        </div>
+        {% endfor %}
+
+        <h3 class="ats-subheading">Comparative Compatibility Radar / Chart</h3>
+        <div class="radar-chart-box">
+            <svg id="multiRoleRadarChart" width="420" height="300" viewBox="0 0 420 300"
+                 data-radar='{{ multi_role_match.radar_chart | tojson }}'
+                 aria-label="Comparative Role Compatibility Chart"></svg>
+        </div>
+
+        {% if multi_role_match.strategic_recommendations %}
+        <h3 class="ats-subheading">Strategic Role Recommendations</h3>
+        {% for tip in multi_role_match.strategic_recommendations %}
+            <div class="suggestion">✦ {{ tip }}</div>
+        {% endfor %}
+        {% endif %}
+
+        {% if multi_role_match.skill_matrix %}
+        <h3 class="ats-subheading">Comparative Skill Matrix (Common vs Role-Specific)</h3>
+        <div class="matrix-table-wrap">
+            <table class="skill-matrix-table">
+                <thead>
+                    <tr>
+                        <th>Skill</th>
+                        <th>Scope</th>
+                        <th>Resume</th>
+                        {% for role in multi_role_match.ranked_roles %}
+                            <th>{{ role.role_name }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in multi_role_match.skill_matrix %}
+                    <tr>
+                        <td><strong>{{ row.skill }}</strong></td>
+                        <td>
+                            <span class="skill-tag" style="padding: 2px 8px; font-size: 11px;">
+                                {{ 'Common' if row.is_common else 'Role-Specific' }}
+                            </span>
+                        </td>
+                        <td>{{ '✓ Have' if row.candidate_has else '✗ Gap' }}</td>
+                        {% for role in multi_role_match.ranked_roles %}
+                            {% set st = row.role_status.get(role.role_name, 'not_required') %}
+                            <td class="matrix-cell-{{ 'na' if st == 'not_required' else st }}">
+                                {% if st == 'matched' %}✓ Match
+                                {% elif st == 'semantic' %}~ Related
+                                {% elif st == 'missing' %}✗ Missing
+                                {% else %}&mdash;{% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        <div style="margin-top: 18px;">
+            <form action="/download-multi-role-report" method="post">
+                <input type="hidden" name="multi_role_report" value="{{ multi_role_report_json }}">
+                <button type="submit" class="hero-btn" style="background: linear-gradient(120deg, #7155dc, #9c71e7); color: white;">
+                    ⬇ Download Multi-Role Comparison PDF
+                </button>
+            </form>
+        </div>
+    </section>
+    {% endif %}
+
+
     <!-- Detected Resume Sections -->
     {% if resume_sections %}
     <section class="result-card">
@@ -536,6 +637,87 @@
         document.querySelectorAll('.progress-fill').forEach(bar => {
             bar.style.width = bar.dataset.width + '%';
         });
+
+        // Render SVG Radar Chart (3+ roles) or Comparative Bar Chart (1-2 roles)
+        (function () {
+            const svg = document.getElementById('multiRoleRadarChart');
+            if (!svg || !svg.dataset.radar) return;
+
+            let data;
+            try {
+                data = JSON.parse(svg.dataset.radar);
+            } catch (e) {
+                return;
+            }
+            const axes = data.axes || [];
+            const overall = data.overall_scores || [];
+            const keyword = data.keyword_scores || [];
+            const n = axes.length;
+            if (n === 0) return;
+
+            const ns = 'http://www.w3.org/2000/svg';
+            function el(tag, attrs) {
+                const node = document.createElementNS(ns, tag);
+                Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
+                return node;
+            }
+
+            if (n >= 3) {
+                const cx = 210, cy = 150, radius = 95;
+                [0.25, 0.5, 0.75, 1.0].forEach(level => {
+                    const pts = axes.map((_, i) => {
+                        const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+                        const r = radius * level;
+                        return `${(cx + r * Math.cos(angle)).toFixed(1)},${(cy + r * Math.sin(angle)).toFixed(1)}`;
+                    }).join(' ');
+                    svg.appendChild(el('polygon', {
+                        points: pts, fill: 'none', stroke: '#dfd9f3', 'stroke-width': '1'
+                    }));
+                });
+
+                axes.forEach((label, i) => {
+                    const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+                    const x2 = cx + radius * Math.cos(angle);
+                    const y2 = cy + radius * Math.sin(angle);
+                    svg.appendChild(el('line', {
+                        x1: cx, y1: cy, x2: x2.toFixed(1), y2: y2.toFixed(1), stroke: '#dfd9f3', 'stroke-width': '1'
+                    }));
+                    const lx = cx + (radius + 22) * Math.cos(angle);
+                    const ly = cy + (radius + 16) * Math.sin(angle);
+                    const txt = el('text', {
+                        x: lx.toFixed(1), y: ly.toFixed(1),
+                        'text-anchor': 'middle', 'font-size': '11', 'font-weight': '600', fill: '#7054d9'
+                    });
+                    txt.textContent = label.length > 18 ? label.slice(0, 16) + '...' : label;
+                    svg.appendChild(txt);
+                });
+
+                const makePoly = (scores, strokeColor, fillColor) => {
+                    const pts = scores.map((val, i) => {
+                        const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+                        const r = radius * (Math.max(0, Math.min(100, val)) / 100);
+                        return `${(cx + r * Math.cos(angle)).toFixed(1)},${(cy + r * Math.sin(angle)).toFixed(1)}`;
+                    }).join(' ');
+                    svg.appendChild(el('polygon', {
+                        points: pts, fill: fillColor, stroke: strokeColor, 'stroke-width': '2'
+                    }));
+                };
+
+                makePoly(keyword, '#ec4899', 'rgba(236, 72, 153, 0.16)');
+                makePoly(overall, '#7054d9', 'rgba(112, 84, 217, 0.28)');
+            } else {
+                svg.setAttribute('viewBox', '0 0 420 140');
+                svg.setAttribute('height', '140');
+                axes.forEach((label, i) => {
+                    const y = 30 + i * 52;
+                    const t = el('text', { x: 10, y: y, 'font-size': '12', 'font-weight': '600', fill: '#7054d9' });
+                    t.textContent = `${label} (${overall[i]}%)`;
+                    svg.appendChild(t);
+                    svg.appendChild(el('rect', { x: 10, y: y + 8, width: 390, height: 14, rx: 7, fill: '#ebe7f7' }));
+                    svg.appendChild(el('rect', { x: 10, y: y + 8, width: (390 * overall[i] / 100).toFixed(1), height: 14, rx: 7, fill: '#7054d9' }));
+                });
+            }
+        })();
     </script>
 </body>
 </html>

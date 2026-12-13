@@ -1,4 +1,5 @@
 import io
+from itertools import zip_longest
 import json
 import os
 import uuid
@@ -17,6 +18,7 @@ from analyzer.resume_scorer import calculate_resume_score
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
 
@@ -122,6 +124,23 @@ def analyze():
             resume_sections=resume_sections
         )
 
+        # Multi-Role Portfolio Matching (Issue #86)
+        role_titles = request.form.getlist("target_role_titles[]")
+        role_jds = request.form.getlist("target_role_jds[]")
+        target_roles = [
+            {"role_name": title.strip(), "job_description": jd[:MAX_JOB_DESCRIPTION_LENGTH]}
+            for title, jd in zip_longest(role_titles, role_jds, fillvalue="")
+            if jd and jd.strip()
+        ]
+        multi_role_match = None
+        if target_roles:
+            multi_role_match = compare_resume_to_roles(
+                found_skills,
+                target_roles,
+                resume_text=resume_text,
+                resume_sections=resume_sections,
+            )
+
         # Results for the PDF report (sent back by the Download button)
         report = {
             "score": resume_score,
@@ -130,9 +149,15 @@ def analyze():
             "suggestions": suggestions,
             "job_match": job_match,
         }
+        multi_role_report = {
+            "score": resume_score,
+            "multi_role_match": multi_role_match,
+        }
 
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED SKILLS:", found_skills)
+        if multi_role_match and multi_role_match.get("has_roles"):
+            print("MULTI-ROLE EVALUATED:", multi_role_match.get("total_roles_evaluated"))
         print("RESUME SCORE:", resume_score)
         print("SCORE BREAKDOWN:", score_breakdown)
         if job_match.get("has_job_description"):
@@ -153,6 +178,8 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            multi_role_match=multi_role_match,
+            multi_role_report_json=json.dumps(multi_role_report),
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)
@@ -203,6 +230,29 @@ def download_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="resume-analysis-report.pdf"
+    )
+
+
+@app.route("/download-multi-role-report", methods=["POST"])
+def download_multi_role_report():
+
+    try:
+        payload = json.loads(request.form["multi_role_report"])
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid multi-role report payload.")
+        multi_role_data = payload.get("multi_role_match") if "multi_role_match" in payload else payload
+        if not isinstance(multi_role_data, dict):
+            raise ValueError("Missing multi_role_match data.")
+        pdf_bytes = build_multi_role_pdf(multi_role_data, resume_score=payload.get("score"))
+    except Exception as error:
+        print("Multi-Role Report Error:", error)
+        return "Unable to create the multi-role report. Please analyze your resume again.", 400
+
+    return send_file(
+        io.BytesIO(pdf_bytes),
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="multi-role-comparison-report.pdf"
     )
 
 
