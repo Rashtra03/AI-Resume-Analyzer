@@ -33,6 +33,8 @@ from analyzer.ats_checker import analyze_ats
 from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
+from analyzer.report_generator import build_report
+from analyzer.multilingual import normalize_multilingual_resume
 from analyzer.report_generator import (
     build_comparison_report,
     build_comparison_txt_report,
@@ -146,9 +148,21 @@ def analyze():
             fail_silently=True,
         )
 
-        # Detect and organize sections
+        # Multilingual Language Detection & Normalization (Issue #83)
+        multilingual_analysis = normalize_multilingual_resume(resume_text)
+        is_multilingual = multilingual_analysis["language"]["is_multilingual"]
+        analysis_text = (
+            multilingual_analysis["normalized_text"]
+            if is_multilingual
+            else resume_text
+        )
+
+        # Detect and organize sections (supports English & cross-lingual headings)
         resume_sections = extract_sections(resume_text)
 
+        # Detect Skills (merge English extraction + cross-lingual / semantic skill matches)
+        base_skills = extract_skills(resume_text)
+        found_skills = list(dict.fromkeys(base_skills + multilingual_analysis["skills"]))
         # Detect Certifications and Achievements (Issue #56)
         certifications = detect_certifications(
             resume_text,
@@ -166,6 +180,7 @@ def analyze():
         suggestions = get_suggestions(found_skills)
 
         # Calculate Resume Score
+        score_data = calculate_resume_score(analysis_text)
         score_data = calculate_resume_score(resume_text, extracted_links=extracted_links)
 
         resume_score = score_data["score"]
@@ -176,6 +191,14 @@ def analyze():
         improvement_areas = score_data.get("improvement_areas", [])
 
         # Section-wise improvement recommendations
+        recommendations = generate_recommendations(analysis_text)
+        # Keyword analysis (optional job description from the form)
+        job_description = request.form.get("job_description", "")
+        job_description = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
+
+        keyword_analysis = analyze_keywords(analysis_text, job_description)
+        # ATS Compatibility Analysis
+        ats_result = analyze_ats(analysis_text, found_skills)
         recommendations = generate_recommendations(resume_text, extracted_links=extracted_links)
         # Keyword analysis (optional job description from the form or JSON payload)
         if request.is_json and request.json:
@@ -231,8 +254,9 @@ def analyze():
         job_match = match_resume_to_job(
             found_skills,
             job_description,
-            resume_text=resume_text,
-            resume_sections=resume_sections
+            resume_text=analysis_text,
+            resume_sections=resume_sections,
+            is_multilingual=is_multilingual,
         )
 
         # Multi-Role Portfolio Matching (Issue #86)
@@ -298,6 +322,7 @@ def analyze():
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "multilingual": multilingual_analysis,
             "ats_audit": ats_audit,
             "section_quality": section_quality,
             "project_analysis": project_analysis,
@@ -321,6 +346,7 @@ def analyze():
 
 
         print("\n========== RESUME ANALYSIS ==========")
+        print("DETECTED LANGUAGE:", multilingual_analysis["language"]["name"])
         print("DETECTED SKILLS:", found_skills)
         if multi_role_match and multi_role_match.get("has_roles"):
             print("MULTI-ROLE EVALUATED:", multi_role_match.get("total_roles_evaluated"))
@@ -395,8 +421,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
-            multi_role_match=multi_role_match,
-            multi_role_report_json=json.dumps(multi_role_report),
+            multilingual_analysis=multilingual_analysis,
             ats_audit=ats_audit,
             section_quality=section_quality,
             project_analysis=project_analysis,
