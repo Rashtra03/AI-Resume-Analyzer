@@ -17,6 +17,7 @@ from analyzer.resume_scorer import calculate_resume_score
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.anonymizer import anonymize_resume, build_blind_screening_pdf
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
 
@@ -122,6 +123,13 @@ def analyze():
             resume_sections=resume_sections
         )
 
+        # Bias-Free Resume Anonymization (Issue #85)
+        anonymized = anonymize_resume(
+            resume_text=resume_text,
+            resume_sections=resume_sections,
+            found_skills=found_skills,
+        )
+
         # Results for the PDF report (sent back by the Download button)
         report = {
             "score": resume_score,
@@ -130,9 +138,15 @@ def analyze():
             "suggestions": suggestions,
             "job_match": job_match,
         }
+        blind_report = {
+            "score": resume_score,
+            "skills": found_skills,
+            "anonymized": anonymized,
+        }
 
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED SKILLS:", found_skills)
+        print("PII REDACTED:", anonymized.get("total_redactions"))
         print("RESUME SCORE:", resume_score)
         print("SCORE BREAKDOWN:", score_breakdown)
         if job_match.get("has_job_description"):
@@ -153,6 +167,8 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            anonymized=anonymized,
+            blind_report_json=json.dumps(blind_report),
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)
@@ -203,6 +219,26 @@ def download_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="resume-analysis-report.pdf"
+    )
+
+
+@app.route("/download-blind-resume", methods=["POST"])
+def download_blind_resume():
+
+    try:
+        payload = json.loads(request.form["blind_report"])
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid blind screening payload.")
+        pdf_bytes = build_blind_screening_pdf(payload)
+    except Exception as error:
+        print("Blind Report Error:", error)
+        return "Unable to create the blind-screening report. Please analyze your resume again.", 400
+
+    return send_file(
+        io.BytesIO(pdf_bytes),
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="blind-screening-resume.pdf"
     )
 
 
