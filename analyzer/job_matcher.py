@@ -114,6 +114,16 @@ def extract_job_skills(text: Optional[str]) -> List[str]:
     return sorted(found, key=lambda s: s.lower())
 
 
+def canonical_job_skill(skill: str) -> str:
+    """Return the canonical job skill name for a resume skill."""
+    trimmed = skill.strip()
+    canonical = SKILL_ALIASES.get(trimmed.lower(), trimmed)
+    return next(
+        (name for name in JOB_SKILLS if name.lower() == canonical.lower()),
+        canonical,
+    )
+
+
 def match_resume_to_job(
     resume_skills: List[str],
     job_description: Optional[str],
@@ -201,17 +211,11 @@ def match_resume_to_job(
         }
 
     # Normalize resume skills for case-insensitive and alias-aware comparison
-    resume_skills_canonical: Set[str] = set()
-    for s in (resume_skills or []):
-        s_clean = s.strip()
-        if not s_clean:
-            continue
-        canonical = SKILL_ALIASES.get(s_clean.lower(), s_clean)
-        matched_title = next(
-            (js for js in JOB_SKILLS if js.lower() == canonical.lower()),
-            canonical
-        )
-        resume_skills_canonical.add(matched_title)
+    resume_skills_canonical = {
+        canonical_job_skill(skill)
+        for skill in (resume_skills or [])
+        if skill.strip()
+    }
 
     # Keyword intersection (exact canonical matches)
     matching: List[str] = []

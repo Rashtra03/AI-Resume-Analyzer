@@ -6,7 +6,16 @@ import threading
 import webbrowser
 
 from docx.opc.exceptions import PackageNotFoundError
-from flask import Flask, jsonify, redirect, render_template, request, send_file, session
+from flask import (
+    Flask,
+    Request,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+)
 
 from analyzer.docx_reader import DocxReadError, check_docx_file
 
@@ -16,9 +25,11 @@ from analyzer.ocr import OCRError
 from analyzer.section_detector import extract_sections, section_evidence_references
 from analyzer.skills_extractor import extract_skills, get_suggestions
 from analyzer.resume_scorer import calculate_resume_score
+from analyzer.resume_comparison import analyze_version, compare_versions
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
 from analyzer.multilingual import normalize_multilingual_resume
@@ -35,6 +46,7 @@ from analyzer.action_verb_analyzer import analyze_action_verbs
 from analyzer.readability_analyzer import analyze_readability
 from analyzer.timeline_checker import check_timeline_consistency
 from analyzer.impact_analyzer import analyze_quantifiable_impact
+from analyzer.seniority_analyzer import analyze_career_seniority
 from analyzer.credentials_detector import detect_certifications, detect_achievements
 from analyzer.validator import (
     ALLOWED_EXTENSIONS,
@@ -56,11 +68,24 @@ from analyzer.temp_manager import (
 )
 
 
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+
+
+class ResumeRequest(Request):
+    @property
+    def max_content_length(self):
+        # Allow both files and the multipart form overhead.
+        if self.endpoint == "compare":
+            return 2 * MAX_RESUME_BYTES + 1024 * 1024
+        return super().max_content_length
+
+
 app = Flask(__name__)
+app.request_class = ResumeRequest
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 app.config["UPLOAD_FOLDER"] = os.environ.get("RESUME_UPLOAD_FOLDER", DEFAULT_TEMP_DIR)
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_RESUME_BYTES
 
 # Ensure dedicated temporary upload directory exists with restricted permissions
 get_temp_upload_dir(app.config["UPLOAD_FOLDER"])
@@ -216,6 +241,13 @@ def analyze():
             projects_text=resume_sections.get("projects", ""),
         )
 
+        # ATS Structural Compliance Audit (Issue #82)
+        ats_audit = audit_ats_compliance(
+            filepath=filepath,
+            resume_text=resume_text,
+            resume_sections=resume_sections,
+        )
+
         # Job Description Matching
         job_match = match_resume_to_job(
             found_skills,
@@ -233,7 +265,16 @@ def analyze():
         else:
             raw_role = request.form.get("target_role", "")
         target_role = str(raw_role or "").strip() or None
-        skill_gap = analyze_skill_gap(found_skills, target_role=target_role)
+        skill_gap = analyze_skill_gap(
+            found_skills,
+            target_role=target_role,
+            experience_text=resume_sections.get("experience", ""),
+        )
+        # Career Seniority & Progression Analysis (Issue #109)
+        seniority_analysis = analyze_career_seniority(
+            resume_sections.get("experience", ""),
+            target_role=skill_gap.get("target_role"),
+        )
         # Generate personalized 3-phase improvement roadmap from actual analysis results
         roadmap = generate_roadmap(
             resume_score=resume_score,
@@ -264,6 +305,7 @@ def analyze():
             "skills": found_skills,
             "suggestions": suggestions,
             "multilingual": multilingual_analysis,
+            "ats_audit": ats_audit,
             "section_quality": section_quality,
             "project_analysis": project_analysis,
             "action_verbs": action_verb_analysis,
@@ -276,6 +318,7 @@ def analyze():
             "job_match": job_match,
             "duplicate_analysis": duplicate_analysis,
             "skill_gap": skill_gap,
+            "seniority_analysis": seniority_analysis,
             "roadmap": roadmap,
         }
 
@@ -283,6 +326,7 @@ def analyze():
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED LANGUAGE:", multilingual_analysis["language"]["name"])
         print("DETECTED SKILLS:", found_skills)
+        print("ATS AUDIT SCORE:", ats_audit.get("overall_score"), ats_audit.get("layout_type"))
         print("SECTION QUALITY:", section_quality.get("summary", {}).get("overall_quality"))
         print("PROJECTS STATUS:", project_analysis.get("overall_status"))
         print("ACTION VERBS COUNT:", action_verb_analysis.get("total_action_verbs"))
@@ -327,6 +371,7 @@ def analyze():
                 "achievements": achievements,
                 "duplicate_analysis": duplicate_analysis,
                 "skill_gap": skill_gap,
+                "seniority_analysis": seniority_analysis,
                 "roadmap": roadmap,
                 "resume_sections": resume_sections,
                 "extracted_links": extracted_links,
@@ -353,6 +398,7 @@ def analyze():
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
             multilingual_analysis=multilingual_analysis,
+            ats_audit=ats_audit,
             section_quality=section_quality,
             project_analysis=project_analysis,
             action_verb_analysis=action_verb_analysis,
@@ -366,6 +412,7 @@ def analyze():
             job_match=job_match,
             duplicate_analysis=duplicate_analysis,
             skill_gap=skill_gap,
+            seniority_analysis=seniority_analysis,
             supported_roles=get_supported_roles(),
             selected_role=target_role,
             roadmap=roadmap,
@@ -431,6 +478,78 @@ def analyze():
             file.close()
         except (OSError, ValueError):
             pass
+
+
+@app.route("/compare", methods=["GET", "POST"])
+def compare():
+    context = {
+        "max_job_length": MAX_JOB_DESCRIPTION_LENGTH,
+        "job_description": "",
+    }
+
+    def upload_error(message, status):
+        page = render_template("compare.html", error=message, **context)
+        return page, status
+
+    if request.method == "GET":
+        return render_template("compare.html", **context)
+
+    job_description = request.form.get("job_description", "").strip()
+    context["job_description"] = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
+    if not job_description:
+        return upload_error("Enter the shared job description.", 400)
+    if len(job_description) > MAX_JOB_DESCRIPTION_LENGTH:
+        return upload_error("The shared job description is too long.", 400)
+
+    uploads = {}
+    for version in ("before", "after"):
+        label = version.title()
+        file = request.files.get(f"{version}_resume")
+        if not file or not file.filename.strip():
+            return upload_error(f"{label} resume: select a file.", 400)
+        extension = os.path.splitext(file.filename)[1].lower()
+        if extension not in ALLOWED_EXTENSIONS:
+            return upload_error(
+                f"{label} resume: upload a PDF or DOCX file.", 415
+            )
+        size = file.stream.seek(0, os.SEEK_END)
+        file.stream.seek(0)
+        if size > MAX_RESUME_BYTES:
+            return upload_error(
+                f"{label} resume: the file exceeds the 10 MB limit.", 413
+            )
+        uploads[version] = (file, extension)
+
+    results = {}
+    for version, (file, extension) in uploads.items():
+        label = version.title()
+        filepath = os.path.join(
+            app.config["UPLOAD_FOLDER"], generate_secure_filename(extension)
+        )
+        try:
+            file.save(filepath)
+            result = analyze_version(filepath, job_description, version)
+            if result is None:
+                return upload_error(
+                    f"{label} resume: no readable text was found.", 422
+                )
+            results[version] = result
+        except (DocxReadError, OCRError) as error:
+            return upload_error(f"{label} resume: {error}", 422)
+        except Exception:
+            app.logger.exception(
+                "Comparison analysis failed for the %s resume", version
+            )
+            return upload_error(
+                f"{label} resume: unable to read or analyze the file.", 422
+            )
+        finally:
+            remove_temp_file(filepath)
+
+    comparison = compare_versions(results["before"], results["after"])
+    return render_template(
+        "compare.html", comparison=comparison, **results, **context
+    )
 
 
 @app.route("/download-report", methods=["POST"])
@@ -524,6 +643,16 @@ def handle_method_not_allowed(error):
 
 @app.errorhandler(413)
 def handle_payload_too_large(error):
+    if request.endpoint == "compare":
+        return render_template(
+            "compare.html",
+            error=(
+                "Before and After resumes exceed the combined upload limit. "
+                "Select files of 10 MB or less each."
+            ),
+            max_job_length=MAX_JOB_DESCRIPTION_LENGTH,
+            job_description="",
+        ), 413
     return format_error_response(
         message="File size exceeds the 10 MB limit. Please upload a smaller file.",
         status_code=413,
