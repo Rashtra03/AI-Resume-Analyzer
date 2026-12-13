@@ -1033,6 +1033,65 @@ button,
   transition: background .2s, border-color .2s;
 }
 
+/* Multi-Role Comparative Skill Matrix & Radar Chart */
+
+.matrix-table-wrap {
+    overflow-x: auto;
+    margin-top: 14px;
+}
+
+.skill-matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.skill-matrix-table th,
+.skill-matrix-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eae6f5;
+    text-align: left;
+}
+
+.skill-matrix-table th {
+    background: #f6f4ff;
+    color: #5b41bd;
+    font-weight: 600;
+}
+
+.matrix-cell-matched {
+    color: #15803d;
+    font-weight: 600;
+}
+
+.matrix-cell-semantic {
+    color: #0284c7;
+    font-weight: 600;
+}
+
+.matrix-cell-missing {
+    color: #dc2626;
+    font-weight: 600;
+}
+
+.matrix-cell-na {
+    color: #9ca3af;
+}
+
+.radar-chart-box {
+    display: flex;
+    justify-content: center;
+    margin: 18px 0;
+}
+
+.dark-mode .skill-matrix-table th {
+    background: #353047;
+    color: #d5c5ff;
+}
+
+.dark-mode .skill-matrix-table th,
+.dark-mode .skill-matrix-table td {
+    border-bottom-color: #463e60;
 /* Interactive Interview Question Accordion */
 
 .interview-controls {

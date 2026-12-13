@@ -1,4 +1,5 @@
 import io
+from itertools import zip_longest
 import json
 import os
 import secrets
@@ -29,6 +30,7 @@ from analyzer.resume_comparison import analyze_version, compare_versions
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
@@ -258,6 +260,22 @@ def analyze():
             is_multilingual=is_multilingual,
         )
 
+        # Multi-Role Portfolio Matching (Issue #86)
+        role_titles = request.form.getlist("target_role_titles[]")
+        role_jds = request.form.getlist("target_role_jds[]")
+        target_roles = [
+            {"role_name": title.strip(), "job_description": jd[:MAX_JOB_DESCRIPTION_LENGTH]}
+            for title, jd in zip_longest(role_titles, role_jds, fillvalue="")
+            if jd and jd.strip()
+        ]
+        multi_role_match = None
+        if target_roles:
+            multi_role_match = compare_resume_to_roles(
+                found_skills,
+                target_roles,
+                resume_text=resume_text,
+                resume_sections=resume_sections,
+            )
         # Dynamic Interview Question Generator (Issue #84)
         interview_prep = generate_interview_questions(
             resume_text=resume_text,
@@ -331,6 +349,9 @@ def analyze():
             "seniority_analysis": seniority_analysis,
             "roadmap": roadmap,
         }
+        multi_role_report = {
+            "score": resume_score,
+            "multi_role_match": multi_role_match,
         blind_report = {
             "score": resume_score,
             "skills": found_skills,
@@ -341,6 +362,8 @@ def analyze():
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED LANGUAGE:", multilingual_analysis["language"]["name"])
         print("DETECTED SKILLS:", found_skills)
+        if multi_role_match and multi_role_match.get("has_roles"):
+            print("MULTI-ROLE EVALUATED:", multi_role_match.get("total_roles_evaluated"))
         print("INTERVIEW QUESTIONS:", interview_prep.get("total_questions"), interview_prep.get("candidate_level"))
         print("ATS AUDIT SCORE:", ats_audit.get("overall_score"), ats_audit.get("layout_type"))
         print("SECTION QUALITY:", section_quality.get("summary", {}).get("overall_quality"))
@@ -597,6 +620,20 @@ def download_report():
     )
 
 
+@app.route("/download-multi-role-report", methods=["POST"])
+def download_multi_role_report():
+
+    try:
+        payload = json.loads(request.form["multi_role_report"])
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid multi-role report payload.")
+        multi_role_data = payload.get("multi_role_match") if "multi_role_match" in payload else payload
+        if not isinstance(multi_role_data, dict):
+            raise ValueError("Missing multi_role_match data.")
+        pdf_bytes = build_multi_role_pdf(multi_role_data, resume_score=payload.get("score"))
+    except Exception as error:
+        print("Multi-Role Report Error:", error)
+        return "Unable to create the multi-role report. Please analyze your resume again.", 400
 @app.route("/download-blind-resume", methods=["POST"])
 def download_blind_resume():
 
@@ -859,6 +896,7 @@ def download_comparison_report():
         io.BytesIO(pdf_bytes),
         mimetype="application/pdf",
         as_attachment=True,
+        download_name="multi-role-comparison-report.pdf"
         download_name="blind-screening-resume.pdf"
         download_name="resume_comparison_report.pdf",
     )
