@@ -231,6 +231,26 @@
     </section>
     {% endif %}
 
+    {% if seniority_analysis and seniority_analysis.entries_count > 0 %}
+    <!-- Career Seniority & Net Tenure (Issue #109) -->
+    <section class="result-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border, #eeeef5); padding-bottom: 8px;">
+            <h2 style="margin: 0; font-size: 18px;">Career Seniority &amp; Progression</h2>
+            <span class="tag">{{ seniority_analysis.seniority_tier }}</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; font-size: 14px;">
+            <span class="skill-tag">Net Experience: {{ seniority_analysis.net_formatted }}</span>
+            <span class="skill-tag">Full-Time: {{ seniority_analysis.full_time_formatted }}</span>
+            <span class="skill-tag">Internships: {{ seniority_analysis.internship_formatted }}</span>
+            <span class="skill-tag">Velocity Score: {{ seniority_analysis.career_velocity_score }}/100</span>
+            <span class="skill-tag">Promotions: {{ seniority_analysis.promotions|length }}</span>
+        </div>
+        {% if seniority_analysis.role_alignment and seniority_analysis.role_alignment.warning %}
+        <p style="margin-top: 10px; font-size: 13px;">{{ seniority_analysis.role_alignment.warning }}</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
     <!-- Detected Skills -->
     <section class="result-card">
 
@@ -787,6 +807,79 @@
     </section>
 
 
+    <!-- ATS Structural Compliance Auditor -->
+    {% if ats_audit %}
+    <section class="result-card">
+        <h2>ATS Structural Compliance Audit</h2>
+
+        <p class="ats-note">
+            Deep structural audit of layout flow, table/text-box usage, font encoding, and section heading standardness for legacy ATS parsers (Workday, Taleo, Greenhouse).
+        </p>
+
+        <p class="ats-rating">
+            <strong>{{ ats_audit.overall_score }}% Compatible</strong>
+            &middot; {{ ats_audit.compliance_rating }}
+            &middot; Format: {{ ats_audit.file_format }}
+            &middot; Layout: {{ ats_audit.layout_type }}
+        </p>
+
+        {% for category, item in ats_audit.breakdown.items() %}
+        <div class="score-row">
+            <div class="score-label">
+                <span>{{ category }}</span>
+                <strong>{{ item.score }} / {{ item.max }} ({{ item.percentage }}%)</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ item.percentage }}"></div>
+            </div>
+        </div>
+        {% endfor %}
+
+        <h3 class="ats-subheading">Structural Telemetry</h3>
+        <div class="skill-list">
+            <span class="skill-tag">Pages: {{ ats_audit.layout_metrics.page_count }}</span>
+            <span class="skill-tag {% if ats_audit.layout_metrics.multi_column_pages %}missing{% endif %}">
+                Multi-Column Pages: {{ ats_audit.layout_metrics.multi_column_pages|length }}
+            </span>
+            <span class="skill-tag {% if ats_audit.layout_metrics.table_count > 0 %}missing{% endif %}">
+                Tables Detected: {{ ats_audit.layout_metrics.table_count }}
+            </span>
+            <span class="skill-tag {% if ats_audit.layout_metrics.text_box_count > 0 %}missing{% endif %}">
+                Text Boxes: {{ ats_audit.layout_metrics.text_box_count }}
+            </span>
+            <span class="skill-tag {% if ats_audit.layout_metrics.image_count > 0 %}missing{% endif %}">
+                Embedded Images: {{ ats_audit.layout_metrics.image_count }}
+            </span>
+        </div>
+
+        {% if ats_audit.problematic_elements %}
+        <h3 class="ats-subheading">Problematic Elements Highlighted</h3>
+        {% for item in ats_audit.problematic_elements %}
+            <div class="suggestion" style="border-left-color: {% if item.severity == 'high' %}#d94545{% else %}#eab308{% endif %};">
+                <strong>[{{ item.severity|upper }}] {{ item.element }}</strong>
+                <small style="color: #777;">({{ item.location }})</small><br>
+                {{ item.detail }}
+                {% if item.recommendation %}
+                    <div style="margin-top: 4px; font-size: 12px; color: #7054d9;">
+                        <strong>Fix:</strong> {{ item.recommendation }}
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+        {% else %}
+        <div class="suggestion" style="margin-top: 16px;">
+            ✦ No structural blockers detected. Document layout, fonts, and headers are clean for automated ATS ingestion.
+        </div>
+        {% endif %}
+
+        {% if ats_audit.fonts_detected.standard or ats_audit.fonts_detected.non_standard %}
+        <h3 class="ats-subheading">Font Audit</h3>
+        <div class="skill-list">
+            {% for f in ats_audit.fonts_detected.standard %}
+                <span class="skill-tag">✓ {{ f }}</span>
+            {% endfor %}
+            {% for f in ats_audit.fonts_detected.non_standard %}
+                <span class="skill-tag missing">✗ {{ f }} (Non-Standard)</span>
     <!-- Resume Section Quality Analysis -->
     {% if section_quality %}
     <section class="result-card">
@@ -1195,6 +1288,8 @@
         </div>
         {% endif %}
 
+        <h3 class="ats-subheading">Ingestion Recommendations</h3>
+        {% for tip in ats_audit.recommendations %}
         {% if timeline_analysis.inconsistencies %}
         <h3 class="ats-subheading">Observations & Advisory Notes</h3>
         {% for inc in timeline_analysis.inconsistencies %}
