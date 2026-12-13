@@ -17,6 +17,7 @@ from analyzer.resume_scorer import calculate_resume_score
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.interview_generator import generate_interview_questions
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
 
@@ -122,17 +123,28 @@ def analyze():
             resume_sections=resume_sections
         )
 
+        # Dynamic Interview Question Generator (Issue #84)
+        interview_prep = generate_interview_questions(
+            resume_text=resume_text,
+            found_skills=found_skills,
+            resume_sections=resume_sections,
+            job_match=job_match,
+            job_description=job_description,
+        )
+
         # Results for the PDF report (sent back by the Download button)
         report = {
             "score": resume_score,
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "interview_prep": interview_prep,
             "job_match": job_match,
         }
 
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED SKILLS:", found_skills)
+        print("INTERVIEW QUESTIONS:", interview_prep.get("total_questions"), interview_prep.get("candidate_level"))
         print("RESUME SCORE:", resume_score)
         print("SCORE BREAKDOWN:", score_breakdown)
         if job_match.get("has_job_description"):
@@ -153,6 +165,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            interview_prep=interview_prep,
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)
