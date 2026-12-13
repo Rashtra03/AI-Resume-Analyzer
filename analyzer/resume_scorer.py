@@ -44,12 +44,15 @@ SCORING_FORMULA_SUMMARY: str = (
 def calculate_resume_score(
     text: Optional[str],
     extracted_links: Optional[Dict[str, Any]] = None,
+    *,
+    include_spans: bool = False,
 ) -> Dict[str, Any]:
     """Calculate an explainable resume score with multi-category breakdown.
 
     Args:
         text: Plain text extracted from candidate's resume.
         extracted_links: Optional structured link summary from link_extractor.
+        include_spans: Attach text offsets to relevant category details.
 
     Returns:
         Structured dictionary containing:
@@ -417,6 +420,16 @@ def calculate_resume_score(
             "points_lost": CATEGORY_MAX_SCORES["Readability"] - readability_score,
             "suggestion": readability_improvement,
         })
+
+    if include_spans:
+        category_details["Contact Information"]["text_spans"] = [
+            match.span() for match in (email_match, phone_match) if match
+        ]
+        category_details["Readability"]["text_spans"] = [
+            match.span()
+            for heading in headings
+            if (match := re.search(heading, text, re.IGNORECASE))
+        ]
 
     # Overall explanation
     overall_explanation = (
