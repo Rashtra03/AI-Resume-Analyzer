@@ -1484,6 +1484,57 @@
     {% endif %}
 
 
+    <!-- Evidence-Backed Cover Letter & Talking Points Generator -->
+    {% if cover_letter and cover_letter.has_content %}
+    <section class="result-card" id="coverLetterCard">
+        <h2>Evidence-Backed Cover Letter &amp; Talking Points</h2>
+
+        <p class="ats-note">
+            Structured draft and talking points grounded deterministically in your matched skills, quantified achievements, and top projects for
+            <strong>{{ cover_letter.target_role }}</strong>
+            {% if cover_letter.target_company != '[Company Name]' %}
+                at <strong>{{ cover_letter.target_company }}</strong>
+            {% endif %}.
+        </p>
+
+        {% if cover_letter.matched_skills_used %}
+        <div class="skill-list" style="margin-bottom: 14px;">
+            {% for sk in cover_letter.matched_skills_used %}
+                <span class="skill-tag">✓ {{ sk }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if cover_letter.talking_points %}
+        <h3 class="ats-subheading">Key Talking Points</h3>
+        {% for tp in cover_letter.talking_points %}
+            <div class="suggestion">
+                <strong>{{ tp.theme }}:</strong> {{ tp.pitch_point }}<br>
+                <small style="color: #777;">Evidence: {{ tp.evidence }}</small>
+            </div>
+        {% endfor %}
+        {% endif %}
+
+        <details open style="margin-top: 16px;">
+            <summary><strong>Preview Tailored Cover Letter Draft</strong></summary>
+            <pre>{{ cover_letter.draft_txt }}</pre>
+        </details>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;">
+            <form action="/download-cover-letter" method="post">
+                <input type="hidden" name="cover_letter" value="{{ cover_letter_json }}">
+                <input type="hidden" name="format" value="txt">
+                <button type="submit" class="hero-btn" style="background: linear-gradient(120deg, #7155dc, #9c71e7); color: white;">
+                    ⬇ Export as .TXT
+                </button>
+            </form>
+            <form action="/download-cover-letter" method="post">
+                <input type="hidden" name="cover_letter" value="{{ cover_letter_json }}">
+                <input type="hidden" name="format" value="md">
+                <button type="submit" class="hero-btn" style="background: #f0ecff; color: #7054d9; border: 1px solid #dfd7fb;">
+                    ⬇ Export as .MD
+                </button>
+            </form>
     <!-- Multi-Role Portfolio Matcher -->
     {% if multi_role_match and multi_role_match.has_roles %}
     <section class="result-card" id="multiRoleDashboard">
