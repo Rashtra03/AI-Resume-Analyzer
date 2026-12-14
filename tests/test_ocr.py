@@ -27,6 +27,7 @@ from analyzer.ocr import (
 )
 from analyzer.resume_extractor import (
     extract_pdf_text,
+    extract_resume_document,
     extract_resume_text,
 )
 from app import app
@@ -170,7 +171,10 @@ class ScannedPDFExtractionTests(unittest.TestCase):
             mock_p2_text = "Page 2 Scanned Certifications: Certified Kubernetes Administrator"
 
             with patch("pytesseract.image_to_string", return_value=mock_p2_text) as mock_ocr:
-                extracted_text = extract_pdf_text(pdf_path)
+                result = extract_resume_document(pdf_path)
+                extracted_text = result.text
+                self.assertEqual(result.structured.blocks[-1].method, "ocr")
+                self.assertEqual(result.structured.blocks[-1].location["page"], 2)
                 # OCR called exactly once (for page 2 scanned image)
                 self.assertEqual(mock_ocr.call_count, 1)
 
