@@ -192,6 +192,17 @@ def match_resume_to_job(
             "domain_related_skills": [],
             "missing_skills": [],
             "required_skills": [],
+            "must_have_skills": [],
+            "nice_to_have_skills": [],
+            "matching_required_skills": [],
+            "missing_required_skills": [],
+            "matching_preferred_skills": [],
+            "missing_preferred_skills": [],
+            "jd_details": {
+                "min_experience_years": None,
+                "education_requirements": [],
+                "seniority_level": "Unspecified",
+            },
             "match_percentage": 0,
             "keyword_match_percentage": 0,
             "semantic_match_percentage": None,
@@ -204,8 +215,22 @@ def match_resume_to_job(
             "semantic_status": "unavailable",
         }
 
-    # Extract requirements from the job description
-    required = extract_job_skills(job_description)
+    # Parse structured JD requirements (Must-Have vs Nice-to-Have, experience, education, seniority)
+    from analyzer.jd_parser import (
+        PREFERRED_SKILL_WEIGHT,
+        REQUIRED_SKILL_WEIGHT,
+        parse_job_description,
+    )
+
+    parsed_jd = parse_job_description(job_description)
+    must_have_skills = parsed_jd["required_skills"]
+    nice_to_have_skills = parsed_jd["preferred_skills"]
+    required = parsed_jd["all_skills"]
+    jd_details = {
+        "min_experience_years": parsed_jd["min_experience_years"],
+        "education_requirements": parsed_jd["education_requirements"],
+        "seniority_level": parsed_jd["seniority_level"],
+    }
 
     # Normalize resume skills via canonical skill taxonomy graph
     resume_skills_canonical: Set[str] = set()
@@ -227,6 +252,7 @@ def match_resume_to_job(
         )
 
     # Keyword intersection (alias-normalized via taxonomy graph)
+    # Weighted Keyword Intersection (Must-Have weight=2.0, Nice-to-Have weight=1.0)
         return {
             "matching_skills": [],
             "exact_matching_skills": [],
@@ -263,11 +289,33 @@ def match_resume_to_job(
             matching.append(req)
         else:
             initial_missing.append(req)
+    matching_required = [s for s in must_have_skills if s.lower() in resume_skills_lower]
+    missing_required = [s for s in must_have_skills if s.lower() not in resume_skills_lower]
+    matching_preferred = [s for s in nice_to_have_skills if s.lower() in resume_skills_lower]
+    missing_preferred = [s for s in nice_to_have_skills if s.lower() not in resume_skills_lower]
+
+    matching = [req for req in required if req.lower() in resume_skills_lower]
+    initial_missing = [req for req in required if req.lower() not in resume_skills_lower]
 
     # Identify domain-hierarchy matches (e.g. PyTorch -> Deep Learning, PostgreSQL -> SQL)
     domain_related_skills = find_domain_matches(resume_skills_canonical, initial_missing)
 
     total_required = len(required)
+    total_matching = len(matching)
+
+    total_weight = (
+        len(must_have_skills) * REQUIRED_SKILL_WEIGHT
+        + len(nice_to_have_skills) * PREFERRED_SKILL_WEIGHT
+    )
+    matched_weight = (
+        len(matching_required) * REQUIRED_SKILL_WEIGHT
+        + len(matching_preferred) * PREFERRED_SKILL_WEIGHT
+    )
+    keyword_percentage = (
+        round((matched_weight / total_weight) * 100)
+        if total_weight > 0
+        else 0
+    )
     exact_matching_count = len(matching)
 
     # Perform semantic matching with graceful error handling
@@ -321,6 +369,19 @@ def match_resume_to_job(
             "domain_related_skills": [],
             "missing_skills": [],
             "required_skills": [],
+            "missing_skills": [],
+            "required_skills": [],
+            "must_have_skills": [],
+            "nice_to_have_skills": [],
+            "matching_required_skills": [],
+            "missing_required_skills": [],
+            "matching_preferred_skills": [],
+            "missing_preferred_skills": [],
+            "jd_details": {
+                "min_experience_years": None,
+                "education_requirements": [],
+                "seniority_level": "Unspecified",
+            },
             "match_percentage": 0,
             "keyword_match_percentage": 0,
             "semantic_match_percentage": semantic_sim,
@@ -365,11 +426,22 @@ def match_resume_to_job(
             )
 
         explanation_parts.append(HIRING_DISCLAIMER)
-        explanation = " ".join(explanation_parts)
 
     else:
         # Fallback to keyword-only matching (e.g. when resume_text was not passed, or model error)
         match_percentage = keyword_percentage
+
+        if nice_to_have_skills:
+            explanation_parts = [
+                f"Weighted skill match is {keyword_percentage}% "
+                f"(Must-Have: {len(matching_required)}/{len(must_have_skills)}, "
+                f"Nice-to-Have: {len(matching_preferred)}/{len(nice_to_have_skills)})."
+            ]
+        else:
+            explanation_parts = [
+                f"Match percentage measures skill overlap: "
+                f"({total_matching} matching / {total_required} required) × 100 = {keyword_percentage}%."
+            ]
 
         if semantically_related:
             explanation_parts = [
@@ -397,7 +469,15 @@ def match_resume_to_job(
             )
 
         explanation_parts.append(HIRING_DISCLAIMER)
-        explanation = " ".join(explanation_parts)
+
+    if nice_to_have_skills and resume_text is not None and semantic_sim is not None:
+        explanation_parts.insert(
+            1,
+            f"Weighted breakdown prioritizes must-have skills ({len(matching_required)}/{len(must_have_skills)} matched) "
+            f"over preferred skills ({len(matching_preferred)}/{len(nice_to_have_skills)} matched)."
+        )
+
+    explanation = " ".join(explanation_parts)
 
     return {
         "matching_skills": matching,
@@ -406,6 +486,13 @@ def match_resume_to_job(
         "domain_related_skills": domain_related_skills,
         "missing_skills": final_missing,
         "required_skills": required,
+        "must_have_skills": must_have_skills,
+        "nice_to_have_skills": nice_to_have_skills,
+        "matching_required_skills": matching_required,
+        "missing_required_skills": missing_required,
+        "matching_preferred_skills": matching_preferred,
+        "missing_preferred_skills": missing_preferred,
+        "jd_details": jd_details,
         "match_percentage": match_percentage,
         "keyword_match_percentage": keyword_percentage,
         "semantic_match_percentage": semantic_sim,
