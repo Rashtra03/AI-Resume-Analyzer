@@ -17,6 +17,7 @@ from analyzer.resume_scorer import calculate_resume_score
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.cover_letter_generator import export_cover_letter, generate_cover_letter
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
 
@@ -122,6 +123,15 @@ def analyze():
             resume_sections=resume_sections
         )
 
+        # Evidence-Backed Cover Letter & Talking Points (Issue #143)
+        cover_letter = generate_cover_letter(
+            resume_text=resume_text,
+            found_skills=found_skills,
+            resume_sections=resume_sections,
+            job_match=job_match,
+            job_description=job_description,
+        )
+
         # Results for the PDF report (sent back by the Download button)
         report = {
             "score": resume_score,
@@ -153,6 +163,8 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            cover_letter=cover_letter,
+            cover_letter_json=json.dumps(cover_letter),
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)
@@ -203,6 +215,25 @@ def download_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="resume-analysis-report.pdf"
+    )
+
+
+@app.route("/download-cover-letter", methods=["POST"])
+def download_cover_letter():
+
+    try:
+        cover_letter_data = json.loads(request.form["cover_letter"])
+        fmt = request.form.get("format", "txt")
+        file_bytes, mimetype, download_name = export_cover_letter(cover_letter_data, fmt=fmt)
+    except Exception as error:
+        print("Cover Letter Export Error:", error)
+        return "Unable to export the cover letter. Please analyze your resume again.", 400
+
+    return send_file(
+        io.BytesIO(file_bytes),
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=download_name,
     )
 
 
