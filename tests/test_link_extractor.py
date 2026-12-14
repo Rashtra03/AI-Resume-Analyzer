@@ -983,7 +983,6 @@ class TestPipelineIntegrationAndBackwardCompatibility(unittest.TestCase):
     def test_flask_analyze_and_mocked_upload_compatibility(self):
         client = flask_app.app.test_client()
 
-        # Mocked document with non-PDF bytes (matching existing test pattern)
         with mock_resume_document("Jane Doe\njane@example.com\nSkills: Python\nExperience: 3 years"):
             resp = client.post(
                 "/api/analyze",

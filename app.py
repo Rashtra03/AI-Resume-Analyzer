@@ -122,7 +122,6 @@ def analyze():
     )
 
     try:
-        # Save the uploaded resume.
         file.save(filepath)
 
         document = extract_resume_document(filepath)
@@ -140,7 +139,6 @@ def analyze():
                 legacy_200_for_html=True,
             )
 
-        # Multilingual Language Detection & Normalization (Issue #83)
         multilingual_analysis = normalize_multilingual_resume(resume_text)
         is_multilingual = multilingual_analysis["language"]["is_multilingual"]
         analysis_text = (

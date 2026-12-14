@@ -145,7 +145,6 @@ class ScannedPDFExtractionTests(unittest.TestCase):
 
             with patch("pytesseract.image_to_string") as mock_ocr:
                 extracted_text = extract_pdf_text(pdf_path)
-                # pytesseract must NOT be called for regular text-based PDFs
                 mock_ocr.assert_not_called()
 
             self.assertIn("John Smith", extracted_text)
@@ -158,7 +157,6 @@ class ScannedPDFExtractionTests(unittest.TestCase):
             pdf_path = os.path.join(td, "mixed_resume.pdf")
             create_image_file(img_path, 300, 300)
 
-            # Build 2-page PDF: Page 1 text, Page 2 image
             pdf = FPDF()
             pdf.add_page()
             pdf.set_font("Helvetica", size=12)
@@ -175,7 +173,6 @@ class ScannedPDFExtractionTests(unittest.TestCase):
                 extracted_text = result.text
                 self.assertEqual(result.structured.blocks[-1].method, "ocr")
                 self.assertEqual(result.structured.blocks[-1].location["page"], 2)
-                # OCR called exactly once (for page 2 scanned image)
                 self.assertEqual(mock_ocr.call_count, 1)
 
             self.assertIn("Page 1: Full Candidate Profile", extracted_text)
@@ -202,7 +199,6 @@ class AppScannedPDFIntegrationTests(unittest.TestCase):
         self.files_before = set(os.listdir(app.config["UPLOAD_FOLDER"]))
 
     def tearDown(self):
-        # Ensure temporary uploads are cleaned up
         files_now = set(os.listdir(app.config["UPLOAD_FOLDER"]))
         self.assertEqual(files_now - self.files_before, set())
 
@@ -240,7 +236,6 @@ class AppScannedPDFIntegrationTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             html = response.get_data(as_text=True)
 
-            # Verifies standard analysis pipeline was executed:
             self.assertIn("ATS Compatibility Analysis", html)
             self.assertIn("Python", html)
             self.assertIn("Flask", html)

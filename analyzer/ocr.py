@@ -31,7 +31,6 @@ def is_tesseract_available() -> bool:
     if shutil.which(cmd) or (os.path.isabs(cmd) and os.path.isfile(cmd)):
         return True
 
-    # Check common default locations on Windows
     fallbacks = [
         os.environ.get("TESSERACT_CMD"),
         r"C:\Program Files\Tesseract-OCR\tesseract.exe",
@@ -59,7 +58,6 @@ def extract_text_from_image(image: Any) -> str:
             "Please install pytesseract and Tesseract-OCR to analyze scanned PDF resumes."
         )
 
-    # Ensure tesseract binary path is configured if in standard locations
     is_tesseract_available()
 
     try:

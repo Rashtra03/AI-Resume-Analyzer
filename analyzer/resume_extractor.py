@@ -21,11 +21,8 @@ from analyzer.link_extractor import links_from_document
 _ORIGINAL_DOCUMENT = Document
 
 
-# Runs of spaces/tabs (anything except a line break) become a single space.
 _HORIZONTAL_SPACE = re.compile(r"[^\S\n]+")
-# More than one blank line between blocks is not useful in a resume.
 _MULTIPLE_BLANK_LINES = re.compile(r"\n{3,}")
-# Control characters that PDF text extraction sometimes leaves behind.
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
 
 from analyzer.ocr import (
@@ -56,7 +53,6 @@ def _normalize_pdf_text(text: Optional[str]) -> str:
     # in PDF text and would otherwise hide words from the analyzers.
     text = unicodedata.normalize("NFKC", text)
 
-    # PDFs use different line endings and form feeds between pages.
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
     text = _CONTROL_CHARACTERS.sub("", text)
 
@@ -68,7 +64,6 @@ def _normalize_pdf_text(text: Optional[str]) -> str:
     text = _MULTIPLE_BLANK_LINES.sub("\n\n", text)
     return text.strip()
 
-# Threshold in characters: pages with less selectable text are checked for scanned images
 MIN_PAGE_TEXT_CHARS = 30
 
 
