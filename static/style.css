@@ -1230,3 +1230,13 @@ button,
 }
 #upload-error { color: #d93025; font-size: 14px; min-height: 1.2em; }
 #file-name { font-weight: 600; font-size: 14px; }
+
+.roadmap-save-error:not(:empty) {
+    color: #b42318;
+    font-weight: 600;
+    margin: 8px 0 0;
+}
+
+[data-theme="dark"] .roadmap-save-error:not(:empty) {
+    color: #ffaba5;
+}
