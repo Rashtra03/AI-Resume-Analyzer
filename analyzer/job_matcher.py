@@ -14,6 +14,13 @@ from analyzer.semantic_matcher import (
     calculate_semantic_job_match,
     identify_semantically_related_skills,
 )
+from analyzer.skill_taxonomy import (
+    SKILL_GRAPH,
+    are_equivalent,
+    expand_related_skills,
+    find_domain_matches,
+    normalize_skill,
+)
 from analyzer.skill_dictionary import _compile_term
 
 logger = logging.getLogger(__name__)
@@ -106,6 +113,23 @@ def extract_job_skills(text: Optional[str]) -> List[str]:
         if pattern.search(text):
             found.add(skill)
 
+    # 2. Match explicit aliases + unambiguous canonical taxonomy graph aliases
+    combined_aliases: Dict[str, str] = dict(SKILL_ALIASES)
+    ambiguous_short_aliases = {"cv", "ai", "dl", "tf"}
+    for canonical, meta in SKILL_GRAPH.items():
+        for alias in meta.get("aliases", []):
+            alias_low = alias.lower()
+            if (
+                alias_low not in combined_aliases
+                and alias_low not in ambiguous_short_aliases
+                and len(alias_low) >= 2
+            ):
+                combined_aliases[alias_low] = canonical
+
+    for alias, canonical_name in combined_aliases.items():
+        pattern = r'(?<![\w#+])' + re.escape(alias) + r'(?![\w#+])'
+        if re.search(pattern, text_lower):
+            found.add(normalize_skill(canonical_name))
     # 2. Match aliases using context-aware boundaries
     for canonical_name, pattern in _JOB_ALIAS_PATTERNS:
         if pattern.search(text):
@@ -165,6 +189,7 @@ def match_resume_to_job(
         return {
             "matching_skills": [],
             "semantically_related_skills": [],
+            "domain_related_skills": [],
             "missing_skills": [],
             "required_skills": [],
             "must_have_skills": [],
@@ -207,6 +232,17 @@ def match_resume_to_job(
         "seniority_level": parsed_jd["seniority_level"],
     }
 
+    # Normalize resume skills via canonical skill taxonomy graph
+    resume_skills_canonical: Set[str] = set()
+    for s in (resume_skills or []):
+        s_clean = s.strip()
+        if not s_clean:
+            continue
+        canonical = SKILL_ALIASES.get(s_clean.lower(), normalize_skill(s_clean))
+        canonical = normalize_skill(canonical)
+        matched_title = next(
+            (js for js in JOB_SKILLS if are_equivalent(js, canonical)),
+            canonical
     # Handle case where no recognizable skills are detected in the job description early
     if not required:
         explanation = (
@@ -215,6 +251,7 @@ def match_resume_to_job(
             f"{HIRING_DISCLAIMER}"
         )
 
+    # Keyword intersection (alias-normalized via taxonomy graph)
     # Weighted Keyword Intersection (Must-Have weight=2.0, Nice-to-Have weight=1.0)
         return {
             "matching_skills": [],
@@ -246,8 +283,12 @@ def match_resume_to_job(
     # Keyword intersection (exact canonical matches)
     matching: List[str] = []
     initial_missing: List[str] = []
-    resume_skills_lower = {s.lower() for s in resume_skills_canonical}
 
+    for req in required:
+        if any(are_equivalent(req, cand) for cand in resume_skills_canonical):
+            matching.append(req)
+        else:
+            initial_missing.append(req)
     matching_required = [s for s in must_have_skills if s.lower() in resume_skills_lower]
     missing_required = [s for s in must_have_skills if s.lower() not in resume_skills_lower]
     matching_preferred = [s for s in nice_to_have_skills if s.lower() in resume_skills_lower]
@@ -255,6 +296,9 @@ def match_resume_to_job(
 
     matching = [req for req in required if req.lower() in resume_skills_lower]
     initial_missing = [req for req in required if req.lower() not in resume_skills_lower]
+
+    # Identify domain-hierarchy matches (e.g. PyTorch -> Deep Learning, PostgreSQL -> SQL)
+    domain_related_skills = find_domain_matches(resume_skills_canonical, initial_missing)
 
     total_required = len(required)
     total_matching = len(matching)
@@ -322,6 +366,9 @@ def match_resume_to_job(
         return {
             "matching_skills": [],
             "semantically_related_skills": [],
+            "domain_related_skills": [],
+            "missing_skills": [],
+            "required_skills": [],
             "missing_skills": [],
             "required_skills": [],
             "must_have_skills": [],
@@ -436,6 +483,7 @@ def match_resume_to_job(
         "matching_skills": matching,
         "exact_matching_skills": matching,
         "semantically_related_skills": semantically_related,
+        "domain_related_skills": domain_related_skills,
         "missing_skills": final_missing,
         "required_skills": required,
         "must_have_skills": must_have_skills,
