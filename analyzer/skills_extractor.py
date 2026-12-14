@@ -15,6 +15,12 @@ should match the ones in job_matcher.JOB_SKILLS so job matching keeps working.
 
 import re
 
+from analyzer.skill_taxonomy import (
+    are_equivalent,
+    expand_related_skills,
+    normalize_skill,
+)
+
 SKILL_CATEGORIES = {
     "Programming Languages": {
         "Python": ["python3"],
@@ -189,12 +195,15 @@ _SKILL_PATTERNS = [
 ]
 
 
-def extract_skills(resume_text):
+def extract_skills(resume_text, expand_hierarchy=False):
     """Return the canonical names of the skills found in the resume text.
 
     Every skill appears once, even if it is written in several ways
     ("JavaScript", "JS", "javascript"). The list follows the order of
     SKILL_CATEGORIES.
+
+    When expand_hierarchy=True, also expands parent domain relationships
+    from the canonical skill taxonomy (e.g., PyTorch -> Deep Learning).
     """
     text = resume_text or ""
 
@@ -202,7 +211,12 @@ def extract_skills(resume_text):
 
     for skill, patterns in _SKILL_PATTERNS:
         if any(pattern.search(text) for pattern in patterns):
-            found_skills.append(skill)
+            canonical = normalize_skill(skill)
+            if canonical and canonical not in found_skills:
+                found_skills.append(canonical)
+
+    if expand_hierarchy and found_skills:
+        return expand_related_skills(found_skills, include_parents=True)
 
     return found_skills
 
