@@ -14,6 +14,7 @@ from analyzer.semantic_matcher import (
     calculate_semantic_job_match,
     identify_semantically_related_skills,
 )
+from analyzer.skill_dictionary import _compile_term
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,14 @@ SKILL_ALIASES: Dict[str, str] = {
 }
 
 
+# Pre-compile context-aware patterns once for JOB_SKILLS and SKILL_ALIASES
+_JOB_SKILL_PATTERNS = [(skill, _compile_term(skill)) for skill in JOB_SKILLS]
+_JOB_ALIAS_PATTERNS = [
+    (canonical_name, _compile_term(alias))
+    for alias, canonical_name in SKILL_ALIASES.items()
+]
+
+
 def extract_job_skills(text: Optional[str]) -> List[str]:
     """Extract unique relevant skills and requirements from a job description text.
 
@@ -90,24 +99,29 @@ def extract_job_skills(text: Optional[str]) -> List[str]:
     if not text or not text.strip():
         return []
 
-    text_lower = text.lower()
     found: Set[str] = set()
 
-    # 1. Match canonical skills
-    for skill in JOB_SKILLS:
-        skill_lower = skill.lower()
-        # Word boundary pattern that safely handles skills with +, #, ., etc.
-        pattern = r'(?<![\w#+])' + re.escape(skill_lower) + r'(?![\w#+])'
-        if re.search(pattern, text_lower):
+    # 1. Match canonical skills using context-aware boundaries
+    for skill, pattern in _JOB_SKILL_PATTERNS:
+        if pattern.search(text):
             found.add(skill)
 
-    # 2. Match aliases
-    for alias, canonical_name in SKILL_ALIASES.items():
-        pattern = r'(?<![\w#+])' + re.escape(alias) + r'(?![\w#+])'
-        if re.search(pattern, text_lower):
+    # 2. Match aliases using context-aware boundaries
+    for canonical_name, pattern in _JOB_ALIAS_PATTERNS:
+        if pattern.search(text):
             found.add(canonical_name)
 
     return sorted(found, key=lambda s: s.lower())
+
+
+def canonical_job_skill(skill: str) -> str:
+    """Return the canonical job skill name for a resume skill."""
+    trimmed = skill.strip()
+    canonical = SKILL_ALIASES.get(trimmed.lower(), trimmed)
+    return next(
+        (name for name in JOB_SKILLS if name.lower() == canonical.lower()),
+        canonical,
+    )
 
 
 def match_resume_to_job(
@@ -115,6 +129,7 @@ def match_resume_to_job(
     job_description: Optional[str],
     resume_text: Optional[str] = None,
     resume_sections: Optional[Dict[str, str]] = None,
+    is_multilingual: bool = False,
 ) -> Dict:
     """Compare extracted resume skills and content with job description requirements.
 
@@ -167,20 +182,42 @@ def match_resume_to_job(
     # Extract requirements from the job description
     required = extract_job_skills(job_description)
 
-    # Normalize resume skills for case-insensitive and alias-aware comparison
-    resume_skills_canonical: Set[str] = set()
-    for s in (resume_skills or []):
-        s_clean = s.strip()
-        if not s_clean:
-            continue
-        canonical = SKILL_ALIASES.get(s_clean.lower(), s_clean)
-        matched_title = next(
-            (js for js in JOB_SKILLS if js.lower() == canonical.lower()),
-            canonical
+    # Handle case where no recognizable skills are detected in the job description early
+    if not required:
+        explanation = (
+            "No recognizable technical skills were detected in the provided job description. "
+            "Try including specific tools, technologies or languages. "
+            f"{HIRING_DISCLAIMER}"
         )
-        resume_skills_canonical.add(matched_title)
 
-    # Keyword intersection
+        return {
+            "matching_skills": [],
+            "exact_matching_skills": [],
+            "semantically_related_skills": [],
+            "missing_skills": [],
+            "required_skills": [],
+            "match_percentage": 0,
+            "keyword_match_percentage": 0,
+            "semantic_match_percentage": None,
+            "section_similarities": {},
+            "total_required": 0,
+            "total_matching": 0,
+            "exact_matching_count": 0,
+            "semantic_matching_count": 0,
+            "has_job_description": True,
+            "explanation": explanation,
+            "disclaimer": HIRING_DISCLAIMER,
+            "semantic_status": "unavailable",
+        }
+
+    # Normalize resume skills for case-insensitive and alias-aware comparison
+    resume_skills_canonical = {
+        canonical_job_skill(skill)
+        for skill in (resume_skills or [])
+        if skill.strip()
+    }
+
+    # Keyword intersection (exact canonical matches)
     matching: List[str] = []
     initial_missing: List[str] = []
     resume_skills_lower = {s.lower() for s in resume_skills_canonical}
@@ -192,13 +229,7 @@ def match_resume_to_job(
             initial_missing.append(req)
 
     total_required = len(required)
-    total_matching = len(matching)
-
-    keyword_percentage = (
-        round((total_matching / total_required) * 100)
-        if total_required > 0
-        else 0
-    )
+    exact_matching_count = len(matching)
 
     # Perform semantic matching with graceful error handling
     semantic_result = {
@@ -210,12 +241,16 @@ def match_resume_to_job(
     }
 
     try:
+        semantic_kwargs = {}
+        if is_multilingual:
+            semantic_kwargs["prefer_multilingual"] = True
         semantic_result = calculate_semantic_job_match(
             resume_text=resume_text,
             job_description=job_description,
             resume_sections=resume_sections,
             resume_skills=list(resume_skills_canonical),
             missing_skills=initial_missing,
+            **semantic_kwargs,
         )
     except Exception as exc:
         logger.warning("Error running semantic matching: %s", exc)
@@ -237,30 +272,19 @@ def match_resume_to_job(
     related_req_names = {r["required_skill"].lower() for r in semantically_related}
     final_missing = [m for m in initial_missing if m.lower() not in related_req_names]
 
-    # Handle case where no recognizable skills are detected in the job description
-    if not required:
-        explanation = (
-            "No recognizable technical skills were detected in the provided job description. "
-            "Try including specific tools, technologies or languages. "
-            f"{HIRING_DISCLAIMER}"
-        )
+    # Accounting consistency: total_matching includes both exact and semantically related skills
+    semantic_matching_count = len(semantically_related)
+    total_matching = exact_matching_count + semantic_matching_count
 
-        return {
-            "matching_skills": [],
-            "semantically_related_skills": [],
-            "missing_skills": [],
-            "required_skills": [],
-            "match_percentage": 0,
-            "keyword_match_percentage": 0,
-            "semantic_match_percentage": semantic_sim,
-            "section_similarities": section_similarities,
-            "total_required": 0,
-            "total_matching": 0,
-            "has_job_description": True,
-            "explanation": explanation,
-            "disclaimer": HIRING_DISCLAIMER,
-            "semantic_status": semantic_status,
-        }
+    # Weighted skill match score: 1.0 per exact match + proportional partial credit for semantic matches
+    weighted_score = exact_matching_count + sum(
+        (s.get("similarity", 60) / 100.0) for s in semantically_related
+    )
+    keyword_percentage = (
+        round((weighted_score / total_required) * 100)
+        if total_required > 0
+        else 0
+    )
 
     # Calculate combined match percentage and explanation
     if resume_text is not None and semantic_sim is not None:
@@ -271,7 +295,7 @@ def match_resume_to_job(
         explanation_parts = [
             f"Overall match score ({match_percentage}%) combines keyword matching ({keyword_percentage}%) "
             f"and semantic content similarity ({semantic_sim}%).",
-            f"{total_matching} of {total_required} required skills were exact matches."
+            f"{exact_matching_count} of {total_required} required skills were exact matches."
         ]
 
         if semantically_related:
@@ -291,12 +315,11 @@ def match_resume_to_job(
         # Fallback to keyword-only matching (e.g. when resume_text was not passed, or model error)
         match_percentage = keyword_percentage
 
-        explanation_parts = [
-            f"Match percentage measures skill overlap: "
-            f"({total_matching} matching / {total_required} required) × 100 = {keyword_percentage}%."
-        ]
-
         if semantically_related:
+            explanation_parts = [
+                f"Match percentage measures skill overlap: "
+                f"({exact_matching_count} exact + {semantic_matching_count} semantic / {total_required} required) = {keyword_percentage}%."
+            ]
             related_items = [
                 f"'{s['matched_skill']}' relates to '{s['required_skill']}' ({s['similarity']}%)"
                 for s in semantically_related
@@ -305,6 +328,11 @@ def match_resume_to_job(
                 f"Identified {len(semantically_related)} semantically related skill(s): "
                 + ", ".join(related_items) + "."
             )
+        else:
+            explanation_parts = [
+                f"Match percentage measures skill overlap: "
+                f"({exact_matching_count} matching / {total_required} required) × 100 = {keyword_percentage}%."
+            ]
 
         if semantic_status == "error":
             explanation_parts.append(
@@ -317,6 +345,7 @@ def match_resume_to_job(
 
     return {
         "matching_skills": matching,
+        "exact_matching_skills": matching,
         "semantically_related_skills": semantically_related,
         "missing_skills": final_missing,
         "required_skills": required,
@@ -326,6 +355,8 @@ def match_resume_to_job(
         "section_similarities": section_similarities,
         "total_required": total_required,
         "total_matching": total_matching,
+        "exact_matching_count": exact_matching_count,
+        "semantic_matching_count": semantic_matching_count,
         "has_job_description": True,
         "explanation": explanation,
         "disclaimer": HIRING_DISCLAIMER,
