@@ -19,6 +19,7 @@ from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.shortlist_exporter import export_shortlist
 
 
 app = Flask(__name__)
@@ -203,6 +204,37 @@ def download_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="resume-analysis-report.pdf"
+    )
+
+
+@app.route("/export-shortlist", methods=["POST"])
+def export_shortlist_route():
+
+    try:
+        if request.is_json:
+            payload = request.get_json(silent=False)
+            candidates = payload.get("candidates")
+            target_role = payload.get("target_role", "")
+            fmt = payload.get("format", "csv")
+        else:
+            candidates = json.loads(request.form["candidates"])
+            target_role = request.form.get("target_role", "")
+            fmt = request.form.get("format", "csv")
+
+        content_bytes, mimetype, download_name = export_shortlist(
+            candidates,
+            fmt=fmt,
+            target_role=target_role,
+        )
+    except Exception as error:
+        print("Shortlist Export Error:", error)
+        return "Unable to export the shortlist report. Check input payload and format.", 400
+
+    return send_file(
+        io.BytesIO(content_bytes),
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=download_name,
     )
 
 
