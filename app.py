@@ -32,6 +32,7 @@ from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.shortlist_exporter import export_shortlist
 from analyzer.multilingual import normalize_multilingual_resume
 from analyzer.report_generator import (
     build_comparison_report,
@@ -643,6 +644,34 @@ def download_report():
     )
 
 
+@app.route("/export-shortlist", methods=["POST"])
+def export_shortlist_route():
+
+    try:
+        if request.is_json:
+            payload = request.get_json(silent=False)
+            candidates = payload.get("candidates")
+            target_role = payload.get("target_role", "")
+            fmt = payload.get("format", "csv")
+        else:
+            candidates = json.loads(request.form["candidates"])
+            target_role = request.form.get("target_role", "")
+            fmt = request.form.get("format", "csv")
+
+        content_bytes, mimetype, download_name = export_shortlist(
+            candidates,
+            fmt=fmt,
+            target_role=target_role,
+        )
+    except Exception as error:
+        print("Shortlist Export Error:", error)
+        return "Unable to export the shortlist report. Check input payload and format.", 400
+
+    return send_file(
+        io.BytesIO(content_bytes),
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=download_name,
 @app.route("/download-cover-letter", methods=["POST"])
 def download_cover_letter():
 
