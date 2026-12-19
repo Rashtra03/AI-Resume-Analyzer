@@ -109,6 +109,32 @@ class TestDocxAudit(unittest.TestCase):
         self.assertNotIn("HIDDEN_TEXT", codes(result))
         self.assertEqual(result["risk_band"], "clean")
 
+    def test_vanish_turned_off_is_not_hidden(self):
+        document = Document()
+        run = document.add_paragraph().add_run("visible keyword block")
+        rpr = run._r.get_or_add_rPr()
+        rpr.append(rpr.makeelement(qn("w:vanish"), {qn("w:val"): "false"}))
+        buffer = io.BytesIO()
+        document.save(buffer)
+        result = audit_docx_bytes(buffer.getvalue())
+        self.assertEqual(result["hidden_runs"], [])
+
+    def test_oversized_docx_xml_raises(self):
+        import zipfile
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(
+                "word/document.xml",
+                "<!--" + "x" * (11 * 1024 * 1024) + "-->",
+            )
+        with self.assertRaises(ValueError):
+            audit_docx_bytes(buffer.getvalue())
+
+    def test_non_string_text_raises(self):
+        with self.assertRaises(ValueError):
+            audit_resume_integrity(text=123)
+
     def test_invalid_docx_raises(self):
         with self.assertRaises(ValueError):
             audit_resume_integrity(docx_bytes=b"not a docx at all")
