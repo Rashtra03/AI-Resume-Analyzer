@@ -57,6 +57,10 @@ _WEAK_INVISIBLE = {
 }
 _TAG_RANGE = range(0xE0020, 0xE0080)  # tag characters (invisible ASCII)
 
+# A resume DOCX is small; cap the decompressed XML we are willing to parse
+# so a zip bomb cannot expand a tiny upload into gigabytes in memory.
+_MAX_DOCX_XML_BYTES = 10 * 1024 * 1024
+
 _INJECTION_PATTERNS = [
     r"ignore\s+(all\s+)?(the\s+)?(previous|above|prior|earlier)\s+"
     r"(instructions|prompts|directions)",
@@ -226,7 +230,7 @@ def audit_docx_bytes(docx_bytes: bytes) -> Dict[str, Any]:
     except zipfile.BadZipFile as exc:
         raise ValueError("This file is not a valid DOCX document.") from exc
     names = [
-        n for n in archive.namelist()
+        n for n in dict.fromkeys(archive.namelist())
         if n == "word/document.xml"
         or re.fullmatch(r"word/(header|footer)\d*\.xml", n)
     ]
@@ -238,8 +242,16 @@ def audit_docx_bytes(docx_bytes: bytes) -> Dict[str, Any]:
     all_parts: List[str] = []
 
     for name in names:
+        info = archive.getinfo(name)
+        if info.file_size > _MAX_DOCX_XML_BYTES:
+            raise ValueError("This DOCX document is too large to audit.")
+        xml_bytes = archive.read(name)
+        # Real DOCX parts never carry a DOCTYPE; one here only serves
+        # entity-expansion tricks against the XML parser.
+        if b"<!DOCTYPE" in xml_bytes:
+            raise ValueError("This file is not a valid DOCX document.")
         try:
-            root = ElementTree.fromstring(archive.read(name))
+            root = ElementTree.fromstring(xml_bytes)
         except ElementTree.ParseError:
             continue
         for run in root.iter(f"{{{_W_NS}}}r"):
@@ -252,7 +264,11 @@ def audit_docx_bytes(docx_bytes: bytes) -> Dict[str, Any]:
             reasons = []
             rpr = run.find(f"{{{_W_NS}}}rPr")
             if rpr is not None:
-                if rpr.find(f"{{{_W_NS}}}vanish") is not None:
+                vanish = rpr.find(f"{{{_W_NS}}}vanish")
+                # w:vanish w:val="false"/"0" explicitly turns hiding OFF.
+                if vanish is not None and (
+                    vanish.get(f"{{{_W_NS}}}val") or ""
+                ).lower() not in ("false", "0", "off", "no"):
                     reasons.append("hidden run (w:vanish)")
                 color = rpr.find(f"{{{_W_NS}}}color")
                 if color is not None:
@@ -306,6 +322,8 @@ def audit_resume_integrity(
     Returns an integrity score (100 = clean), a risk band, structured
     findings and a plain-language summary. Advisory only.
     """
+    if text is not None and not isinstance(text, str):
+        raise ValueError("Resume text must be a string.")
     findings: List[Dict[str, Any]] = []
     hidden_runs: List[Dict[str, str]] = []
     audit_text = text or ""
