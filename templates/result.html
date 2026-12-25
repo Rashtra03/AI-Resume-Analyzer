@@ -2061,6 +2061,13 @@
     <div class="result-footer">
         <a href="/" class="hero-btn">Analyze Another Resume →</a>
 
+        <form action="/compare" method="post">
+            <input type="hidden" name="resume_v1" value="{{ resume_text }}">
+            <input type="hidden" name="job_description" value="{{ job_description or '' }}">
+            <input type="hidden" name="prefill_only" value="1">
+            <button type="submit" class="hero-btn">⇄ Simulate Text Revision</button>
+        </form>
+
         <form action="/download-report" method="post">
             <input type="hidden" name="report" value="{{ report_json }}">
             <button type="submit" class="hero-btn">⬇ Download PDF Report</button>

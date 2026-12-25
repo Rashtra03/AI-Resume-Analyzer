@@ -11,6 +11,8 @@ import sqlite3
 import threading
 import webbrowser
 
+from flask import Flask, jsonify, render_template, request, send_file
+from werkzeug.utils import secure_filename
 from docx.opc.exceptions import PackageNotFoundError
 from flask import (
     Flask, Request, abort, jsonify, redirect, render_template, request,
@@ -36,6 +38,7 @@ from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.skill_proficiency import estimate_skill_proficiency
+from analyzer.revision_diff import compare_resume_revisions
 from analyzer.report_generator import build_report
 from analyzer.scoring_profiles import SCORING_PROFILES, score_with_profile
 from analyzer.api_v1 import api_v1, error_response
@@ -520,6 +523,7 @@ def analyze():
             certifications=certifications,
             achievements=achievements,
             job_match=job_match,
+            job_description=job_description,
             duplicate_analysis=duplicate_analysis,
             skill_gap=skill_gap,
             seniority_analysis=seniority_analysis,
@@ -695,6 +699,35 @@ def download_report():
     )
 
 
+def _extract_optional_compare_upload(file_storage):
+    """Safely extract text from an optional PDF/DOCX upload for comparison."""
+    if not file_storage or not file_storage.filename:
+        return None, None
+
+    original_name = file_storage.filename
+    extension = os.path.splitext(original_name)[1].lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        return None, "Only PDF and DOCX files are allowed for resume comparison."
+
+    safe_name = secure_filename(original_name)
+    if not safe_name:
+        return None, "Invalid filename."
+
+    temp_path = os.path.join(app.config["UPLOAD_FOLDER"], f"{uuid.uuid4().hex}_{safe_name}")
+    try:
+        file_storage.save(temp_path)
+        extracted = extract_resume_text(temp_path)
+        return extracted or "", None
+    except DocxReadError as error:
+        return None, str(error)
+    except Exception:
+        return None, "Unable to read the uploaded file for comparison."
+    finally:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
 @app.route("/export-shortlist", methods=["POST"])
 def export_shortlist_route():
 
@@ -1032,6 +1065,91 @@ def _extract_uploaded_resume_text(uploaded_file) -> str:
 
 @app.route("/compare", methods=["GET", "POST"])
 def compare_resumes():
+    """Compare baseline (v1) and revised (v2) resumes as HTML UI or JSON API."""
+    if request.method == "GET":
+        return render_template(
+            "compare.html",
+            resume_v1="",
+            resume_v2="",
+            job_description="",
+            diff_result=None,
+            error_message=None,
+        )
+
+    is_json_request = request.is_json or (
+        request.args.get("format") == "json"
+        or "application/json" in request.headers.get("Accept", "")
+    )
+
+    if request.is_json:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON payload."}), 400
+        v1_text = str(payload.get("resume_v1") or "")
+        v2_text = str(payload.get("resume_v2") or "")
+        jd_text = str(payload.get("job_description") or "")[:MAX_JOB_DESCRIPTION_LENGTH]
+        diff_result = compare_resume_revisions(v1_text, v2_text, job_description=jd_text)
+        return jsonify(diff_result), 200
+
+    v1_text = request.form.get("resume_v1", "")
+    v2_text = request.form.get("resume_v2", "")
+    jd_text = request.form.get("job_description", "")[:MAX_JOB_DESCRIPTION_LENGTH]
+
+    uploaded_v1, err_v1 = _extract_optional_compare_upload(request.files.get("file_v1"))
+    if err_v1:
+        if is_json_request:
+            return jsonify({"error": err_v1}), 400
+        return render_template(
+            "compare.html",
+            resume_v1=v1_text,
+            resume_v2=v2_text,
+            job_description=jd_text,
+            diff_result=None,
+            error_message=err_v1,
+        ), 400
+
+    uploaded_v2, err_v2 = _extract_optional_compare_upload(request.files.get("file_v2"))
+    if err_v2:
+        if is_json_request:
+            return jsonify({"error": err_v2}), 400
+        return render_template(
+            "compare.html",
+            resume_v1=v1_text,
+            resume_v2=v2_text,
+            job_description=jd_text,
+            diff_result=None,
+            error_message=err_v2,
+        ), 400
+
+    if uploaded_v1 is not None:
+        v1_text = uploaded_v1
+    if uploaded_v2 is not None:
+        v2_text = uploaded_v2
+
+    # When launched via "Simulate Text Revision" from result.html, prefill v2 with v1 for quick editing
+    if request.form.get("prefill_only") == "1":
+        return render_template(
+            "compare.html",
+            resume_v1=v1_text,
+            resume_v2=v2_text or v1_text,
+            job_description=jd_text,
+            diff_result=None,
+            error_message=None,
+        )
+
+    diff_result = compare_resume_revisions(v1_text, v2_text, job_description=jd_text)
+
+    if is_json_request:
+        return jsonify(diff_result), 200
+
+    return render_template(
+        "compare.html",
+        resume_v1=v1_text,
+        resume_v2=v2_text,
+        job_description=jd_text,
+        diff_result=diff_result,
+        error_message=None,
+    )
     """Compare two resume versions or benchmark a revised upload against the active session."""
     baseline_session = session.get("last_analysis_snapshot")
 
