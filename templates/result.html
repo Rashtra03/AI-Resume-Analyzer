@@ -1537,6 +1537,90 @@
     </section>
     {% endif %}
 
+    <!-- Skill Substantiation & Claim Consistency Audit -->
+    {% if integrity_audit %}
+    <section class="result-card" id="integrityAuditCard">
+        <div class="card-header">
+            <h2>Skill Substantiation &amp; Claim Integrity</h2>
+            <span class="badge">{{ integrity_audit.integrity_status }}</span>
+        </div>
+
+        <div class="score-row">
+            <div class="score-label">
+                <span>Claim Integrity Score</span>
+                <strong>{{ integrity_audit.integrity_score }} / 100</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ integrity_audit.integrity_score }}"></div>
+            </div>
+        </div>
+
+        <div class="score-row">
+            <div class="score-label">
+                <span>Skill Substantiation Rate ({{ integrity_audit.substantiation.substantiated_count }} / {{ integrity_audit.substantiation.total_claimed }} backed by projects or experience)</span>
+                <strong>{{ integrity_audit.substantiation.substantiation_rate }}%</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ integrity_audit.substantiation.substantiation_rate }}"></div>
+            </div>
+        </div>
+
+        <h3 class="ats-subheading">Substantiated Skills ({{ integrity_audit.substantiation.substantiated_skills|length }})</h3>
+        {% if integrity_audit.substantiation.substantiated_skills %}
+            <ul class="suggestions-list">
+                {% for item in integrity_audit.substantiation.substantiated_skills %}
+                <li>
+                    <strong>✓ {{ item.skill }}</strong>
+                    ({{ item.evidence[0].section }}): "{{ item.evidence[0].snippet }}"
+                </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="ats-note">No skills had supporting project or experience bullets detected.</p>
+        {% endif %}
+
+        {% if integrity_audit.substantiation.unsubstantiated_skills %}
+        <h3 class="ats-subheading">Listed Only / Unsubstantiated Skills ({{ integrity_audit.substantiation.unsubstantiated_skills|length }})</h3>
+        <div class="skill-list">
+            {% for item in integrity_audit.substantiation.unsubstantiated_skills %}
+                <span class="skill-tag missing">! {{ item.skill }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <h3 class="ats-subheading">Portfolio &amp; Profile Link Audit ({{ integrity_audit.links.total_links }})</h3>
+        {% if integrity_audit.links.links %}
+            <ul class="suggestions-list">
+                {% for link in integrity_audit.links.links %}
+                <li>
+                    <strong>{{ link.platform }}</strong> [{{ link.status|upper }}]: {{ link.url }}
+                    {% if link.issue %} — {{ link.issue }}{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="ats-note">No portfolio or social profile URLs detected in the resume.</p>
+        {% endif %}
+
+        {% if integrity_audit.timeline_anachronisms %}
+        <h3 class="ats-subheading">Technology Timeline Anachronisms ({{ integrity_audit.timeline_anachronisms|length }})</h3>
+        <ul class="suggestions-list">
+            {% for item in integrity_audit.timeline_anachronisms %}
+            <li><strong>⚠ {{ item.technology }}:</strong> {{ item.message }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if integrity_audit.recommendations %}
+        <h3 class="ats-subheading">Integrity Recommendations</h3>
+        <ul class="suggestions-list">
+            {% for rec in integrity_audit.recommendations %}
+            <li>{{ rec }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <!-- Evidence-Backed Cover Letter & Talking Points Generator -->
     {% if cover_letter and cover_letter.has_content %}

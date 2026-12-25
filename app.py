@@ -29,6 +29,7 @@ from analyzer.resume_comparison import analyze_version, compare_versions
 from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
+from analyzer.integrity_verifier import verify_resume_integrity
 from analyzer.cover_letter_generator import export_cover_letter, generate_cover_letter
 from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.interview_generator import generate_interview_questions
@@ -284,6 +285,13 @@ def analyze():
             resume_sections=resume_sections,
         )
 
+        # Skill Substantiation & Claim Consistency Audit
+        integrity_audit = verify_resume_integrity(
+            resume_text,
+            resume_sections=resume_sections,
+            found_skills=found_skills,
+        )
+
         # Job Description Matching
         job_match = match_resume_to_job(
             found_skills,
@@ -387,6 +395,7 @@ def analyze():
             "achievements": achievements,
             "recommendations": recommendations,
             "job_match": job_match,
+            "integrity_audit": integrity_audit,
             "duplicate_analysis": duplicate_analysis,
             "skill_gap": skill_gap,
             "seniority_analysis": seniority_analysis,
@@ -484,6 +493,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            integrity_audit=integrity_audit,
             cover_letter=cover_letter,
             cover_letter_json=json.dumps(cover_letter),
             interview_prep=interview_prep,
