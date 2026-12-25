@@ -60,6 +60,7 @@ from analyzer.validator import (
     wants_json_response,
 )
 from analyzer.duplicate_detector import detect_duplicates
+from analyzer.resume_comparator import compare_resumes as compare_resume_versions
 from analyzer.skill_gap_analyzer import analyze_skill_gap, get_supported_roles
 from analyzer.roadmap_generator import (
     calculate_roadmap_progress,
@@ -1087,6 +1088,119 @@ def download_comparison_report():
         as_attachment=True,
         download_name="resume_comparison_report.pdf",
     )
+
+
+def _extract_uploaded_resume_for_compare(file_storage, extension):
+    """Save an uploaded resume to a temp file, extract its text, and clean up."""
+    filepath = os.path.join(
+        app.config["UPLOAD_FOLDER"],
+        generate_secure_filename(extension),
+    )
+    try:
+        file_storage.save(filepath)
+        text = extract_resume_text(filepath)
+        return text, filepath
+    finally:
+        remove_temp_file(filepath)
+        try:
+            file_storage.close()
+        except (OSError, ValueError):
+            pass
+
+
+@app.route("/compare-versions", methods=["GET", "POST"])
+@app.route("/api/compare", methods=["POST"])
+def compare_versions_route():
+    """Compare two resume versions (Before vs. After) side by side."""
+    if request.method == "GET":
+        return render_template("compare_versions.html", comparison=None, error=None)
+
+    valid_v1, file_v1, ext_v1, err_v1 = validate_resume_upload(
+        request,
+        field_name="resume_v1",
+        missing_message="Please upload the baseline (Before / v1) resume.",
+    )
+    if not valid_v1:
+        if wants_json_response(request):
+            return err_v1
+        return render_template("compare_versions.html", comparison=None, error=err_v1[0]), 400
+
+    valid_v2, file_v2, ext_v2, err_v2 = validate_resume_upload(
+        request,
+        field_name="resume_v2",
+        missing_message="Please upload the updated (After / v2) resume.",
+    )
+    if not valid_v2:
+        if wants_json_response(request):
+            return err_v2
+        return render_template("compare_versions.html", comparison=None, error=err_v2[0]), 400
+
+    try:
+        text_v1, _ = _extract_uploaded_resume_for_compare(file_v1, ext_v1)
+        text_v2, _ = _extract_uploaded_resume_for_compare(file_v2, ext_v2)
+
+        if not text_v1.strip() or not text_v2.strip():
+            empty_label = "Before (v1)" if not text_v1.strip() else "After (v2)"
+            msg = f"No readable text found in the {empty_label} resume."
+            if wants_json_response(request):
+                return format_error_response(
+                    message=msg,
+                    status_code=422,
+                    error_code="EMPTY_DOCUMENT_TEXT",
+                    request=request,
+                )
+            return render_template("compare_versions.html", comparison=None, error=msg), 422
+
+        label_v1 = file_v1.filename or "Before (v1)"
+        label_v2 = file_v2.filename or "After (v2)"
+        comparison = compare_resume_versions(
+            text_v1,
+            text_v2,
+            label_before=label_v1,
+            label_after=label_v2,
+        )
+
+        if wants_json_response(request):
+            return jsonify({"status": "success", "comparison": comparison}), 200
+
+        return render_template("compare_versions.html", comparison=comparison, error=None)
+
+    except (DocxReadError, PackageNotFoundError) as error:
+        msg = (
+            "One of the uploaded files is not a valid DOCX document."
+            if isinstance(error, PackageNotFoundError)
+            else str(error)
+        )
+        if wants_json_response(request):
+            return format_error_response(
+                message=msg,
+                status_code=400,
+                error_code="INVALID_DOCX_FILE",
+                request=request,
+            )
+        return render_template("compare_versions.html", comparison=None, error=msg), 400
+
+    except OCRError as error:
+        if wants_json_response(request):
+            return format_error_response(
+                message=str(error),
+                status_code=422,
+                error_code="OCR_PROCESSING_ERROR",
+                request=request,
+            )
+        return render_template("compare_versions.html", comparison=None, error=str(error)), 422
+
+    except Exception as error:
+        print("Comparison Error:", error)
+        msg = "Unable to compare these resumes. Please verify both files and try again."
+        if wants_json_response(request):
+            return format_error_response(
+                message=msg,
+                status_code=422,
+                error_code="COMPARISON_FAILED",
+                request=request,
+            )
+        return render_template("compare_versions.html", comparison=None, error=msg), 422
 
 
 if __name__ == "__main__":
