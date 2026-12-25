@@ -19,12 +19,22 @@ from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.api_v1 import api_v1, error_response
 
 
 app = Flask(__name__)
 
 app.config["UPLOAD_FOLDER"] = "uploads"
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
+app.register_blueprint(api_v1)
+
+
+@app.errorhandler(413)
+def handle_request_entity_too_large(error):
+    if request.path.startswith("/api/v1/"):
+        return error_response(413, "PayloadTooLarge", "Uploaded file or request body exceeds size limit.")
+    return error, 413
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 # The optional job description is cut to this many characters
