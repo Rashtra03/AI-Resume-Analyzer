@@ -32,6 +32,7 @@ from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.api_v1 import api_v1, error_response
 from analyzer.shortlist_exporter import export_shortlist
 from analyzer.resume_integrity import audit_resume_integrity
 from analyzer.multilingual import normalize_multilingual_resume
@@ -77,6 +78,18 @@ from analyzer.temp_manager import (
 MAX_RESUME_BYTES = 10 * 1024 * 1024
 
 
+app.register_blueprint(api_v1)
+
+
+@app.errorhandler(413)
+def handle_request_entity_too_large(error):
+    if request.path.startswith("/api/v1/"):
+        return error_response(413, "PayloadTooLarge", "Uploaded file or request body exceeds size limit.")
+    return error, 413
+
+ALLOWED_EXTENSIONS = {".pdf", ".docx"}
+# The optional job description is cut to this many characters
+MAX_JOB_DESCRIPTION_LENGTH = 20000
 class ResumeRequest(Request):
     @property
     def max_content_length(self):
