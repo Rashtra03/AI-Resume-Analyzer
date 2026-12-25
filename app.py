@@ -37,6 +37,7 @@ from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
+from analyzer.skill_proficiency import estimate_skill_proficiency
 from analyzer.revision_diff import compare_resume_revisions
 from analyzer.report_generator import build_report
 from analyzer.scoring_profiles import SCORING_PROFILES, score_with_profile
@@ -295,6 +296,13 @@ def analyze():
             found_skills=found_skills,
         )
 
+        # Temporal Skill Recency & Career Trajectory Estimator
+        skill_proficiency = estimate_skill_proficiency(
+            resume_text,
+            resume_sections=resume_sections,
+            found_skills=found_skills,
+        )
+
         # Job Description Matching
         job_match = match_resume_to_job(
             found_skills,
@@ -398,6 +406,7 @@ def analyze():
             "achievements": achievements,
             "recommendations": recommendations,
             "job_match": job_match,
+            "skill_proficiency": skill_proficiency,
             "integrity_audit": integrity_audit,
             "duplicate_analysis": duplicate_analysis,
             "skill_gap": skill_gap,
@@ -496,6 +505,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            skill_proficiency=skill_proficiency,
             integrity_audit=integrity_audit,
             cover_letter=cover_letter,
             cover_letter_json=json.dumps(cover_letter),

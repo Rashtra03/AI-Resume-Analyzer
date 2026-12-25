@@ -1537,6 +1537,26 @@
     </section>
     {% endif %}
 
+    <!-- Temporal Skill Recency & Career Trajectory -->
+    {% if skill_proficiency and skill_proficiency.skills %}
+    <section class="result-card" id="skillProficiencyCard">
+        <div class="card-header">
+            <h2>Skill Recency &amp; Career Trajectory</h2>
+            <span class="badge">{{ skill_proficiency.stats.current_count }} Active / {{ skill_proficiency.stats.total_skills }} Total</span>
+        </div>
+
+        <p class="ats-note" style="margin-bottom: 14px;">
+            <strong>Career Progression:</strong> {{ skill_proficiency.trajectory_summary }}
+        </p>
+
+        {% if skill_proficiency.career_trajectory %}
+        <h3 class="ats-subheading">Role Progression Timeline</h3>
+        <ul class="suggestions-list">
+            {% for role in skill_proficiency.career_trajectory %}
+            <li>
+                <strong>{{ role.title }}</strong> ({{ role.period }} &middot; {{ role.seniority_level }})
+                — {{ role.section }}
+            </li>
     <!-- Skill Substantiation & Claim Consistency Audit -->
     {% if integrity_audit %}
     <section class="result-card" id="integrityAuditCard">
@@ -1611,6 +1631,22 @@
         </ul>
         {% endif %}
 
+        <h3 class="ats-subheading">Skill Experience &amp; Recency Ranking</h3>
+        <ul class="suggestions-list">
+            {% for item in skill_proficiency.skills %}
+            <li>
+                <strong>{{ item.skill }}</strong>
+                — {{ item.duration_label }}
+                &middot; <em>{{ item.recency_tier }}</em>
+                &middot; {{ item.proficiency_level }}
+                {% if item.contexts %}
+                <span style="color:#7c7794;">({{ item.contexts[0] }})</span>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
         {% if integrity_audit.recommendations %}
         <h3 class="ats-subheading">Integrity Recommendations</h3>
         <ul class="suggestions-list">
