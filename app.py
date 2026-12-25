@@ -19,6 +19,7 @@ from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.scoring_profiles import SCORING_PROFILES, score_with_profile
 
 
 app = Flask(__name__)
@@ -97,24 +98,30 @@ def analyze():
         # Generate Suggestions
         suggestions = get_suggestions(found_skills)
 
-        # Calculate Resume Score
-        score_data = calculate_resume_score(resume_text)
+        # Job description (optional) and scoring profile selection (Issue #161)
+        job_description = request.form.get("job_description", "")
+        job_description = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
+        selected_profile = request.form.get("scoring_profile", "auto")
 
-        resume_score = score_data["score"]
-        score_breakdown = score_data["breakdown"]
+        # Calculate Role-Calibrated Resume Score
+        calibration = score_with_profile(
+            resume_text,
+            profile_key=selected_profile,
+            job_description=job_description,
+            found_skills=found_skills,
+        )
+
+        resume_score = calibration["calibrated_score"]
+        score_breakdown = calibration["calibrated_breakdown"]
 
         # Section-wise improvement recommendations
         recommendations = generate_recommendations(resume_text)
-        # Keyword analysis (optional job description from the form)
-        job_description = request.form.get("job_description", "")
-        job_description = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
 
         keyword_analysis = analyze_keywords(resume_text, job_description)
         # ATS Compatibility Analysis
         ats_result = analyze_ats(resume_text, found_skills)
 
         # Job Description Matching
-        job_description = request.form.get("job_description", "")
         job_match = match_resume_to_job(
             found_skills,
             job_description,
@@ -128,11 +135,13 @@ def analyze():
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "calibration": calibration,
             "job_match": job_match,
         }
 
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED SKILLS:", found_skills)
+        print("SCORING PROFILE:", calibration.get("profile_key"))
         print("RESUME SCORE:", resume_score)
         print("SCORE BREAKDOWN:", score_breakdown)
         if job_match.get("has_job_description"):
@@ -150,6 +159,7 @@ def analyze():
             resume_text=resume_text,
             resume_score=resume_score,
             score_breakdown=score_breakdown,
+            calibration=calibration,
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
