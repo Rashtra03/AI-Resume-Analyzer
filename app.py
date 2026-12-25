@@ -18,6 +18,7 @@ from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
+from analyzer.skill_proficiency import estimate_skill_proficiency
 from analyzer.report_generator import build_report
 
 
@@ -113,6 +114,13 @@ def analyze():
         # ATS Compatibility Analysis
         ats_result = analyze_ats(resume_text, found_skills)
 
+        # Temporal Skill Recency & Career Trajectory Estimator
+        skill_proficiency = estimate_skill_proficiency(
+            resume_text,
+            resume_sections=resume_sections,
+            found_skills=found_skills,
+        )
+
         # Job Description Matching
         job_description = request.form.get("job_description", "")
         job_match = match_resume_to_job(
@@ -129,6 +137,7 @@ def analyze():
             "skills": found_skills,
             "suggestions": suggestions,
             "job_match": job_match,
+            "skill_proficiency": skill_proficiency,
         }
 
         print("\n========== RESUME ANALYSIS ==========")
@@ -153,6 +162,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            skill_proficiency=skill_proficiency,
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)
