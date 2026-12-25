@@ -138,7 +138,7 @@
 
     <h2>Score Breakdown</h2>
 
-    {% set score_limits = {
+    {% set default_limits = {
         'Contact Information': 10,
         'Professional Summary': 10,
         'Technical Skills': 20,
@@ -147,6 +147,19 @@
         'Projects': 20,
         'Readability': 10
     } %}
+    {% set score_limits = calibration.weights if calibration else default_limits %}
+
+    {% if calibration %}
+    <p class="ats-note" style="margin-bottom: 14px;">
+        <strong>Active Profile: {{ calibration.profile_label }}</strong>
+        ({{ calibration.selection_mode|capitalize }})
+        &middot; Baseline Score: {{ calibration.baseline_score }} / 100
+        &middot; Delta:
+        <strong>
+            {% if calibration.score_delta > 0 %}+{{ calibration.score_delta }}{% else %}{{ calibration.score_delta }}{% endif %} pts
+        </strong>
+    </p>
+    {% endif %}
 
     {% if overall_explanation %}
     <p class="ats-note" style="margin-bottom: 20px;">
@@ -159,12 +172,22 @@
     <div class="score-row" style="margin-bottom: 20px;">
 
         <div class="score-label">
+            <span>
+                {{ category }}
+                {% if calibration and calibration.category_deltas[category].weight_shift != 0 %}
+                    <small style="color: #7054d9;">
+                        ({% if calibration.category_deltas[category].weight_shift > 0 %}+{% endif %}{{ calibration.category_deltas[category].weight_shift }} max weight)
+                    </small>
+                {% endif %}
+            </span>
+            <strong>{{ marks }} / {{ score_limits[category] }}</strong>
             <span>{{ category }}</span>
             <strong>{{ marks }} / {{ score_limits.get(category, 10) }}</strong>
         </div>
 
         <div class="progress-track">
             <div class="progress-fill"
+                 data-width="{{ (marks / score_limits[category] * 100)|round(1) if score_limits[category] else 0 }}">
                  data-width="{{ (marks / score_limits.get(category, 10) * 100)|round(1) }}">
             </div>
         </div>
@@ -185,6 +208,13 @@
 
     {% endfor %}
 
+    {% if calibration and calibration.explanations %}
+    <details style="margin-top: 16px;">
+        <summary><strong>View Calibration Weight Shifts &amp; Baseline Comparison</strong></summary>
+        <p class="ats-note" style="margin-top: 8px;">{{ calibration.selection_reason }}</p>
+        {% for note in calibration.explanations %}
+            <div class="suggestion" style="margin: 8px 0; font-size: 13px;">✦ {{ note }}</div>
+        {% endfor %}
     {% if improvement_areas %}
     <div style="margin-top: 20px; padding: 14px; background: var(--surface-soft); border-left: 3px solid #d97706; border-radius: 8px;">
         <strong style="font-size: 13px; color: var(--heading);">Areas for Score Improvement ({{ improvement_areas|length }})</strong>

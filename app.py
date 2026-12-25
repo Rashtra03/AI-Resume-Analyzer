@@ -35,6 +35,7 @@ from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
 from analyzer.job_matcher import match_resume_to_job
 from analyzer.report_generator import build_report
+from analyzer.scoring_profiles import SCORING_PROFILES, score_with_profile
 from analyzer.api_v1 import api_v1, error_response
 from analyzer.shortlist_exporter import export_shortlist
 from analyzer.resume_integrity import audit_resume_integrity
@@ -190,6 +191,24 @@ def analyze():
         # Generate Suggestions
         suggestions = get_suggestions(found_skills)
 
+        # Job description (optional) and scoring profile selection (Issue #161)
+        job_description = request.form.get("job_description", "")
+        job_description = job_description[:MAX_JOB_DESCRIPTION_LENGTH]
+        selected_profile = request.form.get("scoring_profile", "auto")
+
+        # Calculate Role-Calibrated Resume Score
+        calibration = score_with_profile(
+            resume_text,
+            profile_key=selected_profile,
+            job_description=job_description,
+            found_skills=found_skills,
+        )
+
+        resume_score = calibration["calibrated_score"]
+        score_breakdown = calibration["calibrated_breakdown"]
+
+        # Section-wise improvement recommendations
+        recommendations = generate_recommendations(resume_text)
         # Calculate Resume Score
         score_data = calculate_resume_score(analysis_text)
         score_data = calculate_resume_score(resume_text, extracted_links=extracted_links)
@@ -354,6 +373,7 @@ def analyze():
             "breakdown": score_breakdown,
             "skills": found_skills,
             "suggestions": suggestions,
+            "calibration": calibration,
             "interview_prep": interview_prep,
             "multilingual": multilingual_analysis,
             "ats_audit": ats_audit,
@@ -387,6 +407,7 @@ def analyze():
         print("\n========== RESUME ANALYSIS ==========")
         print("DETECTED LANGUAGE:", multilingual_analysis["language"]["name"])
         print("DETECTED SKILLS:", found_skills)
+        print("SCORING PROFILE:", calibration.get("profile_key"))
         if multi_role_match and multi_role_match.get("has_roles"):
             print("MULTI-ROLE EVALUATED:", multi_role_match.get("total_roles_evaluated"))
         print("INTERVIEW QUESTIONS:", interview_prep.get("total_questions"), interview_prep.get("candidate_level"))
@@ -453,6 +474,7 @@ def analyze():
             resume_text=resume_text,
             resume_score=resume_score,
             score_breakdown=score_breakdown,
+            calibration=calibration,
 
             category_details=category_details,
             overall_explanation=overall_explanation,
