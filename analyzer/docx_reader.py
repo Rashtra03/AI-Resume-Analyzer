@@ -81,25 +81,48 @@ def collect_lines(parent):
     return lines
 
 
-def extract_docx_text(filepath):
-    """Extract the text of a DOCX resume as one string."""
+def load_docx(filepath):
+    """Validate before opening the document for text and link extraction."""
     check_docx_file(filepath)
-
     try:
         document = Document(filepath)
     except (PackageNotFoundError, KeyError, zipfile.BadZipFile):
         raise DocxReadError("This file is not a valid DOCX document.")
 
-    lines = []
+    return document
 
-    # Contact details are often placed in the page header.
-    for section in document.sections:
+
+def extract_docx_text(filepath):
+    """Extract plain text in the same order as source references."""
+    return "".join(raw.strip() + "\n" for raw, _ in extract_docx_located_lines(filepath))
+
+
+def extract_docx_located_lines(filepath):
+    yield from iter_located_lines(load_docx(filepath))
+
+
+def iter_located_lines(document):
+    """Yield raw text and location from an already validated document."""
+    def located(parent, where):
+        for position, block in enumerate(iter_blocks(parent)):
+            if isinstance(block, Paragraph):
+                if block.text.strip():
+                    yield block.text, {**where, "paragraph": position + 1}
+                continue
+            seen_cells = set()
+            for row_index, row in enumerate(block.rows, 1):
+                for col_index, cell in enumerate(row.cells, 1):
+                    if cell._tc in seen_cells:
+                        continue
+                    seen_cells.add(cell._tc)
+                    yield from located(cell, {**where, "table": position + 1,
+                                              "row": row_index, "cell": col_index})
+    seen_headers = set()
+    for section_index, section in enumerate(document.sections, 1):
         if section.header.is_linked_to_previous:
             continue
-        for line in collect_lines(section.header):
-            if line not in lines:
-                lines.append(line)
-
-    lines.extend(collect_lines(document))
-
-    return "\n".join(lines) + "\n"
+        for raw, location in located(section.header, {"header": section_index}):
+            if raw.strip() not in seen_headers:
+                seen_headers.add(raw.strip())
+                yield raw, location
+    yield from located(document, {})
