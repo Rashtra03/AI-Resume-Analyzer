@@ -18,6 +18,7 @@ from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
+from analyzer.portfolio_validator import validate_portfolio
 from analyzer.report_generator import build_report
 
 
@@ -113,6 +114,9 @@ def analyze():
         # ATS Compatibility Analysis
         ats_result = analyze_ats(resume_text, found_skills)
 
+        # Portfolio & Link Signal Validation (offline-safe defaults)
+        portfolio_audit = validate_portfolio(resume_text, check_reachability=False)
+
         # Job Description Matching
         job_description = request.form.get("job_description", "")
         job_match = match_resume_to_job(
@@ -129,6 +133,7 @@ def analyze():
             "skills": found_skills,
             "suggestions": suggestions,
             "job_match": job_match,
+            "portfolio_audit": portfolio_audit,
         }
 
         print("\n========== RESUME ANALYSIS ==========")
@@ -153,6 +158,7 @@ def analyze():
             recommendations=recommendations,
             keyword_analysis=keyword_analysis,
             ats_result=ats_result,
+            portfolio_audit=portfolio_audit,
             resume_sections=resume_sections,
             job_match=job_match,
             report_json=json.dumps(report)

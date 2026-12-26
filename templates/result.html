@@ -473,6 +473,50 @@
     </section>
     {% endif %}
 
+    <!-- Portfolio & Link Signal Audit -->
+    {% if portfolio_audit %}
+    <section class="result-card" id="portfolioAuditCard">
+        <div class="card-header">
+            <h2>Portfolio &amp; Link Signal Audit</h2>
+            <span class="badge">{{ portfolio_audit.rating }}</span>
+        </div>
+
+        <div class="score-row">
+            <div class="score-label">
+                <span>Link Completeness Score ({{ portfolio_audit.valid_count }} valid / {{ portfolio_audit.total_links }} total)</span>
+                <strong>{{ portfolio_audit.completeness_score }} / 100</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ portfolio_audit.completeness_score }}"></div>
+            </div>
+        </div>
+
+        <div class="skill-list" style="margin: 12px 0;">
+            {% for cat, cnt in portfolio_audit.categories.items() %}
+            <span class="skill-tag {% if cnt == 0 %}missing{% endif %}">
+                {{ cat }}: {{ cnt }}
+            </span>
+            {% endfor %}
+        </div>
+
+        {% if portfolio_audit.links %}
+        <h3 class="ats-subheading">Extracted Links</h3>
+        <ul class="suggestions-list">
+            {% for link in portfolio_audit.links %}
+            <li>
+                <strong>[{{ link.category }}]</strong> {{ link.url }}
+                — <em>{{ link.status|upper }}</em>
+                {% if link.is_project_repo %}&middot; Project Repo Signal{% endif %}
+                {% if link.signal_notes %}&middot; {{ link.signal_notes|join(", ") }}{% endif %}
+                {% if link.issue %}<br><span style="color:#a92820;">{{ link.issue }}</span>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="ats-note">No portfolio, GitHub, LinkedIn, or docs links detected in the resume.</p>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <!-- Detected Resume Sections -->
     {% if resume_sections %}

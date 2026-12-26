@@ -8,6 +8,7 @@ Two safety rules:
 
 import re
 
+from analyzer.portfolio_validator import validate_portfolio
 from analyzer.skills_extractor import extract_skills
 
 # Heading names we look for. Each one maps to a section.
@@ -167,7 +168,14 @@ def generate_recommendations(text):
     (The key is "tips", not "items": Jinja would read "items" as dict.items.)
     """
     sections = _split_sections(text)
+    portfolio_audit = validate_portfolio(text, check_reachability=False)
     blocks = [("Contact", _contact_tips(text))]
+
+    if portfolio_audit["feedback"]:
+        blocks.append((
+            "Portfolio & Links",
+            [_item(entry["tip"], entry["example"]) for entry in portfolio_audit["feedback"]],
+        ))
 
     for key, check in CHECKS.items():
         if key in sections:
