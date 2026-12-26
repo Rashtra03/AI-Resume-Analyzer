@@ -18,6 +18,11 @@ from analyzer.suggestions import generate_recommendations
 from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.job_matcher import match_resume_to_job
+from analyzer.learning_planner import (
+    build_learning_plan,
+    export_learning_plan_json,
+    export_learning_plan_markdown,
+)
 from analyzer.report_generator import build_report
 
 
@@ -122,6 +127,19 @@ def analyze():
             resume_sections=resume_sections
         )
 
+        # Multi-Week Milestone Study & Skill-Gap Learning Plan
+        raw_weeks = request.form.get("plan_weeks", "").strip()
+        plan_weeks = int(raw_weeks) if raw_weeks in ("4", "8") else None
+        learning_plan = (
+            build_learning_plan(
+                job_match.get("missing_skills", []),
+                job_description=job_description,
+                weeks=plan_weeks,
+            )
+            if job_match.get("has_job_description")
+            else None
+        )
+
         # Results for the PDF report (sent back by the Download button)
         report = {
             "score": resume_score,
@@ -129,6 +147,7 @@ def analyze():
             "skills": found_skills,
             "suggestions": suggestions,
             "job_match": job_match,
+            "learning_plan": learning_plan,
         }
 
         print("\n========== RESUME ANALYSIS ==========")
@@ -155,6 +174,8 @@ def analyze():
             ats_result=ats_result,
             resume_sections=resume_sections,
             job_match=job_match,
+            learning_plan=learning_plan,
+            learning_plan_json=export_learning_plan_json(learning_plan) if learning_plan else "",
             report_json=json.dumps(report)
         )
 
@@ -203,6 +224,37 @@ def download_report():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="resume-analysis-report.pdf"
+    )
+
+
+@app.route("/export-learning-plan", methods=["POST"])
+def export_learning_plan():
+    """Download the generated multi-week skill-gap learning plan as Markdown or JSON."""
+    export_format = (request.form.get("format") or "markdown").strip().lower()
+    raw_plan = request.form.get("plan_json", "")
+
+    try:
+        plan_data = json.loads(raw_plan)
+        if not isinstance(plan_data, dict):
+            raise ValueError("Plan payload must be a JSON object.")
+    except Exception:
+        return "Invalid learning plan data. Please run the analysis again.", 400
+
+    if export_format in ("json",):
+        content = export_learning_plan_json(plan_data)
+        return send_file(
+            io.BytesIO(content.encode("utf-8")),
+            mimetype="application/json",
+            as_attachment=True,
+            download_name="skill-gap-learning-plan.json",
+        )
+
+    content = export_learning_plan_markdown(plan_data)
+    return send_file(
+        io.BytesIO(content.encode("utf-8")),
+        mimetype="text/markdown; charset=utf-8",
+        as_attachment=True,
+        download_name="skill-gap-learning-plan.md",
     )
 
 
