@@ -30,6 +30,7 @@ from analyzer.keyword_analyzer import analyze_keywords
 from analyzer.ats_checker import analyze_ats
 from analyzer.integrity_verifier import verify_resume_integrity
 from analyzer.cover_letter_generator import export_cover_letter, generate_cover_letter
+from analyzer.embedding_cache import embedding_scope
 from analyzer.batch_matcher import build_multi_role_pdf, compare_resume_to_roles
 from analyzer.interview_generator import generate_interview_questions
 from analyzer.ats_compliance_auditor import audit_ats_compliance
@@ -130,6 +131,7 @@ def home():
 
 @app.route("/analyze", methods=["POST"])
 @app.route("/api/analyze", methods=["POST"])
+@embedding_scope()
 def analyze():
 
     filepath = None
