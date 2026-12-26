@@ -1540,6 +1540,12 @@
     </section>
     {% endif %}
 
+    <!-- Tone, Buzzword & Clarity Audit -->
+    {% if clarity_audit %}
+    <section class="result-card" id="clarityAuditCard">
+        <div class="card-header">
+            <h2>Tone, Buzzword &amp; Clarity Audit</h2>
+            <span class="badge">{{ clarity_audit.rating }}</span>
     <!-- Portfolio & Link Signal Audit -->
     {% if portfolio_audit %}
     <section class="result-card" id="portfolioAuditCard">
@@ -1597,6 +1603,11 @@
 
         <div class="score-row">
             <div class="score-label">
+                <span>Clarity &amp; Active Voice Score</span>
+                <strong>{{ clarity_audit.clarity_score }} / 100</strong>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" data-width="{{ clarity_audit.clarity_score }}"></div>
                 <span>Claim Integrity Score</span>
                 <strong>{{ integrity_audit.integrity_score }} / 100</strong>
             </div>
@@ -1616,6 +1627,25 @@
         </div>
 
         <div class="skill-list" style="margin: 12px 0;">
+            <span class="skill-tag {% if clarity_audit.counts.buzzwords %}missing{% endif %}">
+                Buzzwords / Clichés: {{ clarity_audit.counts.buzzwords }}
+            </span>
+            <span class="skill-tag {% if clarity_audit.counts.passive_voice %}missing{% endif %}">
+                Passive / Weak Voice: {{ clarity_audit.counts.passive_voice }}
+            </span>
+            <span class="skill-tag {% if clarity_audit.counts.long_sentences %}missing{% endif %}">
+                Long Sentences: {{ clarity_audit.counts.long_sentences }}
+            </span>
+        </div>
+
+        {% if clarity_audit.line_suggestions %}
+        <h3 class="ats-subheading">Line-Level Clarity Suggestions ({{ clarity_audit.line_suggestions|length }})</h3>
+        <ul class="suggestions-list">
+            {% for item in clarity_audit.line_suggestions %}
+            <li>
+                <strong>Line {{ item.line_number }} [{{ item.category }} — "{{ item.matched }}"]:</strong>
+                "{{ item.original_line }}"<br>
+                <span style="color:#4a3f88;">→ {{ item.suggestion }}</span>
             {% for cat, cnt in portfolio_audit.categories.items() %}
             <span class="skill-tag {% if cnt == 0 %}missing{% endif %}">
                 {{ cat }}: {{ cnt }}
@@ -1637,6 +1667,10 @@
             {% endfor %}
         </ul>
         {% else %}
+        <p class="ats-note">{{ clarity_audit.recommendations[0] }}</p>
+        {% endif %}
+    </section>
+    {% endif %}
         <p class="ats-note">No portfolio, GitHub, LinkedIn, or docs links detected in the resume.</p>
         {% endif %}
     </section>
