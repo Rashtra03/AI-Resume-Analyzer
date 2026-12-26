@@ -1,6 +1,3 @@
- fix/user-friendly-error-handling
-﻿import io
-
 import io
 from itertools import zip_longest
 
@@ -88,15 +85,6 @@ from analyzer.temp_manager import (
 MAX_RESUME_BYTES = 10 * 1024 * 1024
 
 
-app.register_blueprint(api_v1)
-
-
-@app.errorhandler(413)
-def handle_request_entity_too_large(error):
-    if request.path.startswith("/api/v1/"):
-        return error_response(413, "PayloadTooLarge", "Uploaded file or request body exceeds size limit.")
-    return error, 413
-
 ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 # The optional job description is cut to this many characters
 MAX_JOB_DESCRIPTION_LENGTH = 20000
@@ -122,6 +110,16 @@ app.config["ROADMAP_DATABASE"] = os.environ.get(
 # Ensure dedicated temporary upload directory exists with restricted permissions
 get_temp_upload_dir(app.config["UPLOAD_FOLDER"])
 cleanup_stale_temp_files(app.config["UPLOAD_FOLDER"])
+
+
+app.register_blueprint(api_v1)
+
+
+@app.errorhandler(413)
+def handle_request_entity_too_large(error):
+    if request.path.startswith("/api/v1/"):
+        return error_response(413, "PayloadTooLarge", "Uploaded file or request body exceeds size limit.")
+    return error, 413
 
 
 @app.route("/")
@@ -1367,12 +1365,4 @@ if __name__ == "__main__":
         lambda: webbrowser.open_new(url)
     ).start()
 
- fix/user-friendly-error-handling
- fix/user-friendly-error-handling
-    app.run(debug=True, use_reloader=False)
-
     app.run(debug=debug_mode, use_reloader=False)
-
-
-    app.run(debug=debug_mode, use_reloader=False)
-
